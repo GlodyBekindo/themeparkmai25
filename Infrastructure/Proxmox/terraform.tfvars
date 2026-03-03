@@ -1,7 +1,7 @@
 # ── Connexion Proxmox ──────────────────────────────────────
 proxmox_endpoint = "https://62.210.88.147:8006/"
 proxmox_user     = "terraform@pve"
-proxmox_password = "Datascientest2025"
+proxmox_password = $env:proxmox_password
 proxmox_node     = "mai25-continu-devops-theme-park"
 
 # ── VMs ────────────────────────────────────────────────────
