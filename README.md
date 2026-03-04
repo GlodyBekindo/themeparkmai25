@@ -1,5 +1,9 @@
 # Cahier des charges – Projet DevOps (DataScientest)
 
+{{DEVOPS_NAME}} - {{SCHOOL_NAME}} - {{TEAM}}
+Session : {{SESSION}}
+{{CONTACT_EMAIL}}
+
 # Contexte et objectifs
 
 - Formation: RNCP36061 « Administrateur Système DevOps »
