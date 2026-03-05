@@ -12,11 +12,13 @@ Usage:
 Structure de variants.json:
     [
       {
-        "output": "rapport_client_a.pdf",
-        "NOM_CLIENT": "Acme Corp",
-        "DATE": "Mars 2026",
-        ...
-      },
+        "output": "dossier-projet-nom.pdf",
+        "DEVOPS_NAME": "Nom du devops",
+        "SCHOOL_NAME": "Etablissement de formation",
+        "TEAM": "Nom de l'équipe,
+        "SESSION": "Titre de la session",
+        "CONTACT_EMAIL": "nom@email.com"
+       },
       ...
     ]
 
