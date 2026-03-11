@@ -43,7 +43,7 @@ REPORT_CSS = """
     margin: 2.5cm 2cm 2.5cm 2cm;
 
     @top-center {
-        content: "Rapport généré automatiquement";
+        content: "Rapport du projet devops fil rouge : ThemePark - 2026";
         font-size: 8pt;
         color: #718096;
         font-family: 'Helvetica Neue', Arial, sans-serif;
