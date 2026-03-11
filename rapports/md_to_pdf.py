@@ -44,29 +44,29 @@ REPORT_CSS = """
 
     @top-center {
         content: "Rapport du projet devops fil rouge : ThemePark - 2026";
-        font-size: 8pt;
+        font-size: 10pt;
         color: #718096;
-        font-family: 'Helvetica Neue', Arial, sans-serif;
+        font-family: Arial, 'Helvetica Neue', sans-serif;
     }
 
     @bottom-right {
         content: "Page " counter(page) " / " counter(pages);
         font-size: 8pt;
         color: #718096;
-        font-family: 'Helvetica Neue', Arial, sans-serif;
+        font-family: Arial, 'Helvetica Neue', sans-serif;
     }
 
     @bottom-left {
         content: string(doc-title);
         font-size: 8pt;
         color: #718096;
-        font-family: 'Helvetica Neue', Arial, sans-serif;
+        font-family: Arial, 'Helvetica Neue', sans-serif;
     }
 }
 
 body {
-    font-family: 'Helvetica Neue', Arial, sans-serif;
-    font-size: 10.5pt;
+    font-family:  Arial, 'Helvetica Neue', sans-serif;
+    font-size: 12pt;
     line-height: 1.7;
     color: #2d3748;
     background: #ffffff;
