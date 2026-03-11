@@ -1,4 +1,4 @@
-# Cahier des charges – Projet DevOps (DataScientest)
+# Projet DevOps "THEME PARK"
 
 {{DEVOPS_NAME}} - {{SCHOOL_NAME}} - {{TEAM}}
 Session : {{SESSION}}
@@ -43,10 +43,10 @@ Session : {{SESSION}}
 
 ## Étape 0 — Cadrage
 
-- [ ]  Atelier de cadrage: contexte, acteurs, objectifs, KPIs
-- [ ]  Cartographie de l’existant: appli, dépendances, environnements, flux réseau, données
-- [ ]  Définition des exigences fonctionnelles et non-fonctionnelles (SLA, sécurité, coûts)
-- [ ]  Choix des outils cibles (Git provider, CI, Kubernetes, cloud, monitoring)
+- [x]  Atelier de cadrage: contexte, acteurs, objectifs, KPIs
+- [x]  Cartographie de l’existant: appli, dépendances, environnements, flux réseau, données
+- [x]  Définition des exigences fonctionnelles et non-fonctionnelles (SLA, sécurité, coûts)
+- [x]  Choix des outils cibles (Git provider, CI, Kubernetes, cloud, monitoring)
 
 Livrables:
 
@@ -72,11 +72,16 @@ Installation de l’infra de base :
 
 Hyperviseur :
 
-L’hyperviseur sera constitué d’une machine Linux, il utilisera Terraform pour créer 3 machines virutelles permettant de faire tourner un cluster Kubernetes en local. La solution d’Hyperviseur retenue est KVM car elle est au niveau du noyaux Linux et constitue donc un hyperviseur de couche 1. Le management web est réalisé via Cockpit. Ce serveur est configuré via 3 rôles ansible qui ont pour fonction de paramétrer :
+Initialement, notre projet visait a déployer notre cluster sur une machine physique (onpremmise), pour des acpects de collaboration, de sécurisation et de protection de la vie personnelle, une nouvelle approcha a été mise en place.
+
+L’hyperviseur devait être constitué d’une machine Linux, utiliserant Terraform pour créer 3 machines virutelles permettant de faire tourner un cluster Kubernetes en local. La solution d’Hyperviseur retenue etait KVM car elle est au niveau du noyaux Linux et constitue donc un hyperviseur de couche 1. Le management web est réalisé via Cockpit. Ce serveur devait configuré via 3 rôles ansible qui ont pour fonction de paramétrer :
 
 - Le réseau (IP, routage, forwarding ip)
 - La sécurité (anti brute-force ssh et http via fail2ban, confiugration ssh acces par clef et root interdit, firewall)
 - Utilisateurs (création d’un compte utilisateur pour ne pas travailler depuis l’utilisateur root)
+
+Le choix finalement s'est porté sur un serveur Proxmox mis a disposition par Datascientest et accessible par Internet.
+Un compte spécial pour Terraform a été créé sur le serveur, et le code IaC a été publié sur un gitlab privé pour automatiser la mise en place de 3 VM Talos Linux.
 
 Cluster Kubernetes :
 
