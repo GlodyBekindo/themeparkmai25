@@ -21,6 +21,8 @@ Session : {{SESSION}}
 # Livrables globaux
 
 - Schéma d’implémentation DevOps (architecture et flux)
+![schéma de l'infrastructure](~/Infrastructure.png "schéma de l'infrastructure")
+
 - Scripts d’infrastructure et de déploiement
 - Déploiement opérationnel de l’application sur l’architecture choisie
 - Artefacts data: schémas, scripts de création BDD ou stockage, fichiers de requêtes
