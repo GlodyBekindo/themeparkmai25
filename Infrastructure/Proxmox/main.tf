@@ -108,7 +108,7 @@ resource "proxmox_virtual_environment_vm" "debian" {
   scsi_hardware = "virtio-scsi-single"
 
   network_device {
-    bridge = "vmbr0"
+    bridge = "vmbr1"
     model  = "virtio"
   }
 
