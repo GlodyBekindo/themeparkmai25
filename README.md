@@ -80,6 +80,7 @@ Pour fonctionner, il faut réaliser quelques étapes initiales dans proxmox afin
 sur le noeud, aller dans "Système > Réseau" puis faire "Créer > Linux Bridge > Nom: vmbr1 > IPv4: 192.168.100.1/24" puis "Créer"
 
 ## Activation du forwarding ip et IP masquerade
+```console
 echo “net.ipv4.ip_forward=1” >> /etc/sysctl.conf
 sysctl -p
 sysctl net.ipv4.ip_forward
@@ -87,34 +88,39 @@ sysctl net.ipv4.ip_forward
 iptables -t nat -A POSTROUTING -s 192.168.100.0/24 -o vmbr0 -j MASQUERADE
 iptables -A FORWARD -i vmbr1 -o vmbr0 -j ACCEPT
 iptables -A FORWARD -i vmbr0 -o vmbr1 -m state --state RELATED,ESTABLISHED -j ACCEPT
+```
 
 ## Installation de la persistence iptables et de dnsmasq (dhcp)
+```console
 apt update
 apt install -y iptables-persistent
 apt install -y dnsmasq
+```
 
 nano /etc/dnsmasq.d/vmbr1.conf
 
----
+```text
 interface=vmbr1
 bind-interfaces
 dhcp-range=192.168.100.50,192.168.100.100,12h
 dhcp-option=3,192.168.100.1
 dhcp-option=6,1.1.1.1,8.8.8.8
 port=0
----
-
+```
+```console
 systemctl restart dnsmasq.service
 systemctl enable dnsmasq.service
+```
 
 ## Créer l'utilisateur sur proxmox (au niveau du datacenter, pas du node)
 Aller dans "Datacenter > Permissions > Utilisateurs > Ajouter > Nom: donner un nom"
 3 Aller dans "Datacenter > Permissions > Ajouter > Permission de l'utilisateur > Chemin d'acces: / Uti:isateur: nom donné précédement, Role: Administrator"
 
 ## Création de l'utilisateur sur le bastion (noeud pve)
+```console
 adduser cyril
 usermod -aG sudo cyril
-
+```
 
 # Installation de l’infra de base :
 
