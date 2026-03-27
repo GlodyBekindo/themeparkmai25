@@ -24,6 +24,47 @@
 #    ssh-keygen -t ed25519 -f ~/.ssh/terraform_proxmox -N ""
 #    ssh-copy-id -i ~/.ssh/terraform_proxmox.pub root@<IP_PROXMOX>
 #
+# Création d'une interface vmbr1 dans proxmox
+#sur le noeud, aller dans "Système > Réseau" puis faire "Créer > Linux Bridge > Nom: vmbr1 > IPv4: 192.168.100.1/24" puis "Créer"
+
+# Activation du forwarding ip et IP masquerade
+#echo “net.ipv4.ip_forward=1” >> /etc/sysctl.conf
+#sysctl -p
+#sysctl net.ipv4.ip_forward
+#
+#iptables -t nat -A POSTROUTING -s 192.168.100.0/24 -o vmbr0 -j MASQUERADE
+#iptables -A FORWARD -i vmbr1 -o vmbr0 -j ACCEPT
+#iptables -A FORWARD -i vmbr0 -o vmbr1 -m state --state RELATED,ESTABLISHED -j ACCEPT
+#
+# Installation de la persistence iptables et de dnsmasq (dhcp)
+# apt update
+# apt install -y iptables-persistent
+# apt install -y dnsmasq
+#
+# nano /etc/dnsmasq.d/vmbr1.conf
+#
+# ---
+# interface=vmbr1
+# bind-interfaces
+# dhcp-range=192.168.100.50,192.168.100.100,12h
+# dhcp-option=3,192.168.100.1
+# dhcp-option=6,1.1.1.1,8.8.8.8
+# port=0
+# ---
+#
+# systemctl restart dnsmasq.service
+# systemctl enable dnsmasq.service
+#
+# Créer l'utilisateur sur proxmox (au niveau du datacenter, pas du node)
+# Aller dans "Datacenter > Permissions > Utilisateurs > Ajouter > Nom: donner un nom"
+# Aller dans "Datacenter > Permissions > Ajouter > Permission de l'utilisateur > Chemin d'acces: / Uti:isateur: nom donné précédement, Role: Administrator"
+# Attribuer les droits...
+#
+# Création de l'utilisateur sur le bastion (noeud pve)
+# adduser cyril
+# usermod -aG sudo cyril
+
+
 # ═══════════════════════════════════════════════════════════
 
 # ── 1. Fichiers Cloud-Init ─────────────────────────────────
