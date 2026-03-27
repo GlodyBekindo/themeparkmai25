@@ -25,16 +25,15 @@
 #    ssh-copy-id -i ~/.ssh/terraform_proxmox.pub root@<IP_PROXMOX>
 #
 # Création d'une interface vmbr1 dans proxmox
-#sur le noeud, aller dans "Système > Réseau" puis faire "Créer > Linux Bridge > Nom: vmbr1 > IPv4: 192.168.100.1/24" puis "Créer"
-
+# sur le noeud, aller dans "Système > Réseau" puis faire "Créer > Linux Bridge > Nom: vmbr1 > IPv4: 192.168.100.1/24" puis "Créer"
 # Activation du forwarding ip et IP masquerade
-#echo “net.ipv4.ip_forward=1” >> /etc/sysctl.conf
-#sysctl -p
-#sysctl net.ipv4.ip_forward
+# echo “net.ipv4.ip_forward=1” >> /etc/sysctl.conf
+# sysctl -p
+# sysctl net.ipv4.ip_forward
 #
-#iptables -t nat -A POSTROUTING -s 192.168.100.0/24 -o vmbr0 -j MASQUERADE
-#iptables -A FORWARD -i vmbr1 -o vmbr0 -j ACCEPT
-#iptables -A FORWARD -i vmbr0 -o vmbr1 -m state --state RELATED,ESTABLISHED -j ACCEPT
+# iptables -t nat -A POSTROUTING -s 192.168.100.0/24 -o vmbr0 -j MASQUERADE
+# iptables -A FORWARD -i vmbr1 -o vmbr0 -j ACCEPT
+# iptables -A FORWARD -i vmbr0 -o vmbr1 -m state --state RELATED,ESTABLISHED -j ACCEPT
 #
 # Installation de la persistence iptables et de dnsmasq (dhcp)
 # apt update
