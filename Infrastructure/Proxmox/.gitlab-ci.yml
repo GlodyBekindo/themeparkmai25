@@ -15,6 +15,7 @@ variables:
   TF_ROOT: "Infrastructure/Proxmox"
   TF_IN_AUTOMATION: "true"
   TF_INPUT: "false"
+  TF_STATE_NAME: "proxmox-prod"
   TF_CLI_ARGS_init: "-input=false"
   TF_CLI_ARGS_plan: "-input=false -lock-timeout=300s"
   TF_CLI_ARGS_apply: "-input=false -lock-timeout=300s"
@@ -41,8 +42,18 @@ variables:
     - chmod 600 ~/.ssh/terraform_proxmox
     - cp "$SSH_KNOWN_HOSTS" ~/.ssh/known_hosts
     - chmod 644 ~/.ssh/known_hosts
+    - export TF_ADDRESS="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/terraform/state/${TF_STATE_NAME}"
     - terraform -chdir="$TF_ROOT" version
-    - terraform -chdir="$TF_ROOT" init
+    - |
+      terraform -chdir="$TF_ROOT" init -reconfigure \
+        -backend-config="address=${TF_ADDRESS}" \
+        -backend-config="lock_address=${TF_ADDRESS}/lock" \
+        -backend-config="unlock_address=${TF_ADDRESS}/lock" \
+        -backend-config="username=gitlab-ci-token" \
+        -backend-config="password=${CI_JOB_TOKEN}" \
+        -backend-config="lock_method=POST" \
+        -backend-config="unlock_method=DELETE" \
+        -backend-config="retry_wait_min=5"
   cache:
     key: terraform-proxmox
     paths:
@@ -65,7 +76,7 @@ terraform:plan:
   stage: plan
   script:
     - terraform -chdir="$TF_ROOT" plan -out=tfplan
-    - terraform -chdir="$TF_ROOT" show -no-color tfplan > tfplan.txt
+    - terraform -chdir="$TF_ROOT" show -no-color tfplan > "${TF_ROOT}/tfplan.txt"
   artifacts:
     when: always
     expire_in: 7 days
@@ -92,7 +103,7 @@ terraform:apply:
       artifacts: true
   script:
     - terraform -chdir="$TF_ROOT" apply -auto-approve tfplan
-    - terraform -chdir="$TF_ROOT" output -json > terraform-outputs.json
+    - terraform -chdir="$TF_ROOT" output -json > "${TF_ROOT}/terraform-outputs.json"
   artifacts:
     when: always
     expire_in: 30 days
@@ -102,5 +113,6 @@ terraform:apply:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
       changes:
         - Infrastructure/Proxmox/**/*
+      when: manual
     - if: '$CI_PIPELINE_SOURCE == "web"'
       when: manual
