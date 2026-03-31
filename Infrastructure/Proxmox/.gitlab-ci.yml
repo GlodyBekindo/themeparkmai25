@@ -20,6 +20,15 @@ variables:
   TF_CLI_ARGS_plan: "-input=false -lock-timeout=300s"
   TF_CLI_ARGS_apply: "-input=false -lock-timeout=300s"
 
+  TF_HTTP_ADDRESS: "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/terraform/state/proxmox-prod"
+  TF_HTTP_LOCK_ADDRESS: "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/terraform/state/proxmox-prod/lock"
+  TF_HTTP_UNLOCK_ADDRESS: "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/terraform/state/proxmox-prod/lock"
+  TF_HTTP_LOCK_METHOD: "POST"
+  TF_HTTP_UNLOCK_METHOD: "DELETE"
+  TF_HTTP_RETRY_WAIT_MIN: "5"
+  TF_HTTP_USERNAME: "gitlab-ci-token"
+  TF_HTTP_PASSWORD: "${CI_JOB_TOKEN}"
+
 .default_terraform:
   image:
     name: hashicorp/terraform:1.13.4
@@ -42,18 +51,8 @@ variables:
     - chmod 600 ~/.ssh/terraform_proxmox
     - cp "$SSH_KNOWN_HOSTS" ~/.ssh/known_hosts
     - chmod 644 ~/.ssh/known_hosts
-    - export TF_ADDRESS="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/terraform/state/${TF_STATE_NAME}"
     - terraform -chdir="$TF_ROOT" version
-    - |
-      terraform -chdir="$TF_ROOT" init -reconfigure \
-        -backend-config="address=${TF_ADDRESS}" \
-        -backend-config="lock_address=${TF_ADDRESS}/lock" \
-        -backend-config="unlock_address=${TF_ADDRESS}/lock" \
-        -backend-config="username=gitlab-ci-token" \
-        -backend-config="password=${CI_JOB_TOKEN}" \
-        -backend-config="lock_method=POST" \
-        -backend-config="unlock_method=DELETE" \
-        -backend-config="retry_wait_min=5"
+    - terraform -chdir="$TF_ROOT" init -reconfigure
   cache:
     key: terraform-proxmox
     paths:
