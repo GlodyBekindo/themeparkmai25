@@ -122,6 +122,22 @@ adduser cyril
 usermod -aG sudo cyril
 ```
 
+# Déploiement de l'infrastructure via Terraform et Gitlab CICD
+
+# Accès aux VM depuis l'extérieur
+
+Pour se connecter à nos VM depuis chez nous, il faut réaliser un transfert de port avec SSH pour établir la connection aux VM en passant par le bastion.
+
+Etablissement du tunnel :
+```console
+ssh -L 2222:192.168.100.11:22  cyril@62.210.88.147
+```
+
+Utilisation du tunnel :
+```console
+ssh localhost -p 2222
+```
+
 # Installation de l’infra de base :
 
 Hyperviseur :
