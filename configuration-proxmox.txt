@@ -1,0 +1,15 @@
+
+# Création du role TerraformProv pour le provisionning via terraform
+pveum role add TerraformProv -privs "Datastore.AllocateSpace Datastore.Audit Pool.Allocate Sys.Audit Sys.Console Sys.Modify VM.Allocate VM.Audit VM.Clone VM.Config.CDROM VM.Config.Cloudinit VM.Config.CPU VM.Config.Disk VM.Config.HWType VM.Config.Memory VM.Config.Network VM.Config.Options VM.Migrate VM.PowerMgmt SDN.Use"
+
+# Creation de l'utilisateur terraform-prov
+pveum user add terraform-prov@pve --password xxxxxxxxxxxxxxxxxxx
+
+# Attrivuer role TerraformProv a l'utilisateur terraform-prov
+pveum aclmod / -user terraform-prov@pve -role TerraformProv
+
+# Création du token de connexion pour ne pas utiliser de mot de passe
+pveum user token add terraform-prov@pve terraform -expire 0 -privsep 0 -comment "Terraform token"
+
+
+

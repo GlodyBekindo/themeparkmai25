@@ -1,0 +1,73 @@
+# ── Terraform ─────────────────────────────────────────────
+# State (contient des données sensibles)
+*.tfstate
+*.tfstate.backup
+*.tfstate.*.backup
+
+# Répertoires de travail Terraform
+.terraform/
+.terragrunt-cache/
+
+# Lock file (optionnel : certains équipes le commitent pour reproductibilité)
+# .terraform.lock.hcl
+
+# Variables avec secrets
+*.tfvars
+*.tfvars.json
+# Conserver les exemples :
+!*.tfvars.example
+!*.tfvars.json.example
+
+# Logs de debug Terraform
+crash.log
+crash.*.log
+terraform-plugin-*.log
+
+# Plans générés
+*.tfplan
+
+# ── Talos / Kubernetes ────────────────────────────────────
+talosconfig/
+*.kubeconfig
+kubeconfig
+*.pem
+*.key
+*.crt
+*.p12
+
+# ── Tokens et secrets ─────────────────────────────────────
+token*.txt
+*-token.txt
+*.token
+.env
+.env.*
+!.env.example
+
+# ── Python / venv ─────────────────────────────────────────
+rapport/bin/
+rapport/lib/
+rapport/lib64
+rapport/include/
+rapport/share/
+rapport/pyvenv.cfg
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+
+# PDFs générés
+rapport/output/
+
+# ── Éditeurs et OS ────────────────────────────────────────
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+*.iml

@@ -1,0 +1,10 @@
+# Environnement virtuel Python (généré par venv)
+bin/
+include/
+lib/
+lib64
+share/
+pyvenv.cfg
+
+# PDFs générés
+output/
