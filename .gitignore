@@ -62,6 +62,10 @@ build/
 # PDFs générés
 rapport/output/
 
+# ── Claude Code ───────────────────────────────────────────
+.claude/
+**/.claude/
+
 # ── Éditeurs et OS ────────────────────────────────────────
 .DS_Store
 Thumbs.db
