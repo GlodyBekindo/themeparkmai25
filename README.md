@@ -194,6 +194,18 @@ Ce projet vise à transformer l'application Thème Park en un projet pleinement 
 - Ce dossier projet
 - Support de soutenance (présentation + démo)
 
+## 2.6 Stratégie technologique — Choix et comparatifs
+
+Chaque brique technologique a fait l'objet d'une évaluation par rapport aux alternatives du marché, selon trois critères : **maturité**, **adéquation on-premise**, et **cohérence open source**.
+
+| Domaine | Solution retenue | Alternatives étudiées | Justification du choix |
+|---|---|---|---|
+| **Hyperviseur** | Proxmox VE 8 | VMware ESXi, Microsoft Hyper-V | Seule solution 100 % open source avec API REST complète et provider Terraform mature. ESXi exige une licence coûteuse ; Hyper-V lie l'écosystème à Windows Server. |
+| **OS Kubernetes** | Talos Linux 1.12 | K3s, Kubernetes vanilla (kubeadm) | OS immuable dédié Kubernetes : zéro SSH, zéro shell, surface d'attaque minimale, configuration 100 % via API. K3s simplifie mais réduit la fidélité avec un cluster de production. kubeadm demande une configuration manuelle importante et un OS généraliste. |
+| **Ingress Controller** | Nginx Ingress | Traefik, HAProxy Ingress | Nginx offre la maturité la plus éprouvée, une intégration native avec cert-manager et une documentation exhaustive. Traefik est pertinent pour des architectures microservices dynamiques mais ajoute de la complexité pour un premier cluster. |
+| **Sauvegarde** | Velero | Kasten K10, scripts cron | Standard CNCF : sauvegarde cohérente des PersistentVolumes et des manifestes Kubernetes en une seule opération. Kasten K10 est plus complet mais payant au-delà d'un certain volume. Les scripts cron ne gèrent pas la consistance applicative. |
+| **Gestion des secrets** | HashiCorp Vault | Sealed Secrets, SOPS | Vault est la référence industrie : AppRole pour le CI/CD, rotation dynamique des credentials, audit log natif. Sealed Secrets est plus simple mais limité au chiffrement statique. SOPS convient aux secrets versionnés mais ne gère pas la rotation. |
+
 <div class="page-break"></div>
 
 # 3. Spécifications techniques
