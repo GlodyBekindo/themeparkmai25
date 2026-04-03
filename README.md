@@ -839,8 +839,8 @@ Ce projet ouvre plusieurs axes d'amélioration et d'approfondissement :
 - Mise en place d'un **Proxmox Backup Server** pour les sauvegardes des VMs et des PersistentVolumes
 - Exploration du **Proxmox Ceph** pour du stockage distribué hautement disponible
 
-**Long terme — applicabilité au secteur hospitalier :**
-Ce projet a une résonance particulière dans le contexte professionnel de l'auteur. Les hôpitaux font face aux mêmes défis de modernisation : applications legacy critiques, contraintes réglementaires fortes (HDS — Hébergement de Données de Santé), équipes IT réduites. L'approche DevOps, adaptée aux contraintes du secteur (qualification des environnements, traçabilité renforcée, gestion des risques), représente une voie crédible pour améliorer la qualité et la résilience des systèmes d'information hospitaliers.
+**Long terme :**
+{{PERSPECTIVES_LONG_TERME}}
 
 <div class="page-break"></div>
 
