@@ -386,7 +386,7 @@ def main():
     parser = argparse.ArgumentParser(
         description="Génère des rapports PDF depuis un template Markdown et un fichier variants.json"
     )
-    parser.add_argument("--template", default="../DOSSIER-PROJET.md",  help="Chemin du template Markdown")
+    parser.add_argument("--template", default="../README.md",  help="Chemin du template Markdown")
     parser.add_argument("--variants", default="variants.json", help="Fichier JSON des variantes")
     parser.add_argument("--output",   default="output",        help="Dossier de sortie des PDFs")
     args = parser.parse_args()

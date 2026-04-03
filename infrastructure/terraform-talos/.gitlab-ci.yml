@@ -1,0 +1,196 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Pipeline Terraform — Cluster Talos Linux / Proxmox
+# Projet Thème Park — Datascientest RNCP36061
+#
+# Branches → Environnements :
+#   dev    → dev    (Proxmox DataScientest)
+#   qualif → qualif (Proxmox DataScientest)
+#   main   → prod   (Proxmox DataScientest) — apply uniquement après MR
+#   home   → home   (Proxmox personnel)
+#
+# Stages : validate → plan → security → apply → notify
+# ─────────────────────────────────────────────────────────────────────────────
+
+default:
+  image: hashicorp/terraform:1.10
+  before_script:
+    - |
+      # Détecter l'environnement selon la branche
+      case "$CI_COMMIT_BRANCH" in
+        dev)    export TF_ENV=dev    ;;
+        qualif) export TF_ENV=qualif ;;
+        main)   export TF_ENV=prod   ;;
+        home)   export TF_ENV=home   ;;
+        *)      export TF_ENV=dev    ;;
+      esac
+      echo "Environnement cible : $TF_ENV"
+
+    - |
+      # Sélectionner le secret Proxmox selon l'environnement
+      case "$TF_ENV" in
+        dev)    export TF_VAR_pm_api_token_secret="$PM_API_TOKEN_SECRET_DEV"    ;;
+        qualif) export TF_VAR_pm_api_token_secret="$PM_API_TOKEN_SECRET_QUALIF" ;;
+        prod)   export TF_VAR_pm_api_token_secret="$PM_API_TOKEN_SECRET_PROD"   ;;
+        home)   export TF_VAR_pm_api_token_secret="$PM_API_TOKEN_SECRET_HOME"   ;;
+      esac
+
+    - |
+      # Configurer clé SSH pour les null_resource (proxmox-prep + local_route)
+      mkdir -p ~/.ssh
+      echo "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+      chmod 600 ~/.ssh/id_ed25519
+      ssh-keyscan -H $(echo "$PM_API_URL" | grep -oP '(?<=https://)[\d.]+') >> ~/.ssh/known_hosts 2>/dev/null || true
+
+    - |
+      # Initialiser Terraform avec le bon backend
+      terraform init \
+        -backend-config="infrastructure/terraform-talos/terraform/env/${TF_ENV}/backend.hcl" \
+        -reconfigure \
+        -input=false
+
+  cache:
+    key: "terraform-${CI_COMMIT_BRANCH}"
+    paths:
+      - infrastructure/terraform-talos/.terraform/
+
+variables:
+  TF_IN_AUTOMATION: "true"
+  TF_CLI_ARGS: "-no-color"
+  PLAN_FILE: "tfplan-${CI_COMMIT_SHORT_SHA}"
+  TF_HTTP_ADDRESS: "https://gitlab.com/api/v4/projects/<GITLAB_PROJECT_ID>/terraform/state"
+
+workflow:
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^(dev|qualif|main|home)$/'
+      when: always
+    - when: never
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Stage 1 — Validate
+# ─────────────────────────────────────────────────────────────────────────────
+validate:
+  stage: validate
+  script:
+    - cd infrastructure/terraform-talos
+    - terraform validate
+    - terraform fmt -check -recursive
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^(dev|qualif|main|home)$/'
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Stage 2 — Plan
+# ─────────────────────────────────────────────────────────────────────────────
+plan:
+  stage: plan
+  script:
+    - cd infrastructure/terraform-talos
+    - |
+      terraform plan \
+        -var-file="terraform/env/${TF_ENV}/terraform.tfvars" \
+        -var="cipwd=${CIPWD_HASH}" \
+        -out="${PLAN_FILE}" \
+        -input=false
+  artifacts:
+    name: "tfplan-${CI_COMMIT_BRANCH}-${CI_COMMIT_SHORT_SHA}"
+    paths:
+      - infrastructure/terraform-talos/${PLAN_FILE}
+    expire_in: 7 days
+    reports:
+      terraform:
+        - infrastructure/terraform-talos/${PLAN_FILE}
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^(dev|qualif|main|home)$/'
+  needs:
+    - validate
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Stage 3 — Security (tfsec)
+# ─────────────────────────────────────────────────────────────────────────────
+security:
+  stage: security
+  image: aquasec/tfsec:latest
+  before_script: []   # Surcharge le before_script global (pas de Terraform ici)
+  script:
+    - |
+      tfsec infrastructure/terraform-talos/ \
+        --minimum-severity HIGH \
+        --format lovely \
+        --no-color
+  allow_failure: false
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^(dev|qualif|main|home)$/'
+  needs:
+    - plan
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Stage 4 — Apply
+# ─────────────────────────────────────────────────────────────────────────────
+apply:
+  stage: apply
+  script:
+    - cd infrastructure/terraform-talos
+    - terraform apply -input=false "${PLAN_FILE}"
+    - |
+      echo "Cluster déployé. Vérification des nœuds :"
+      export KUBECONFIG=./kubeconfig
+      kubectl get nodes -o wide || true
+  environment:
+    name: $TF_ENV
+    url: https://gitlab.com/<GITLAB_NAMESPACE>/<GITLAB_PROJECT>/-/terraform
+  artifacts:
+    name: "kubeconfig-${CI_COMMIT_BRANCH}-${CI_COMMIT_SHORT_SHA}"
+    paths:
+      - infrastructure/terraform-talos/kubeconfig
+    expire_in: 1 day
+  rules:
+    # Apply automatique uniquement sur main (prod) après merge MR
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"'
+      when: on_success
+    # Apply manuel possible sur les autres branches (workflow de secours)
+    - if: '$CI_COMMIT_BRANCH =~ /^(dev|qualif|home)$/'
+      when: manual
+      allow_failure: true
+  needs:
+    - security
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Stage 5 — Notify (Slack)
+# ─────────────────────────────────────────────────────────────────────────────
+notify:
+  stage: notify
+  image: curlimages/curl:latest
+  before_script: []   # Surcharge le before_script global
+  script:
+    - |
+      STATUS="✅ Déploiement réussi"
+      COLOR="#36a64f"
+      if [ "$CI_JOB_STATUS" == "failed" ]; then
+        STATUS="❌ Déploiement échoué"
+        COLOR="#ff0000"
+      fi
+      curl -s -X POST "$SLACK_WEBHOOK_URL" \
+        -H 'Content-type: application/json' \
+        --data "{
+          \"attachments\": [{
+            \"color\": \"${COLOR}\",
+            \"title\": \"${STATUS} — ${TF_ENV}\",
+            \"fields\": [
+              {\"title\": \"Projet\",   \"value\": \"${CI_PROJECT_NAME}\",        \"short\": true},
+              {\"title\": \"Branche\",  \"value\": \"${CI_COMMIT_BRANCH}\",       \"short\": true},
+              {\"title\": \"Commit\",   \"value\": \"${CI_COMMIT_SHORT_SHA}\",    \"short\": true},
+              {\"title\": \"Pipeline\", \"value\": \"${CI_PIPELINE_URL}\",        \"short\": false}
+            ]
+          }]
+        }"
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^(dev|qualif|main|home)$/'
+      when: always
+  needs:
+    - apply
+
+stages:
+  - validate
+  - plan
+  - security
+  - apply
+  - notify

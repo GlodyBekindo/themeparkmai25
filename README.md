@@ -320,6 +320,17 @@ La séparation des responsabilités est claire :
 - **Ansible** : configuration des applications sur le cluster
 - **GitLab CI** : déploiement continu des applications
 
+**Stratégie multi-environnements :** L'infrastructure Terraform est gérée via quatre branches Git correspondant chacune à un environnement distinct. Cette approche garantit que les changements sont validés en développement avant d'atteindre la production, et permet à chaque membre de l'équipe de travailler sur son environnement sans perturber les autres.
+
+| Branche | Environnement | Proxmox | Terraform apply |
+|---|---|---|---|
+| `dev` | Développement | DataScientest | plan uniquement |
+| `qualif` | Qualification | DataScientest | plan uniquement |
+| `main` | Production | DataScientest | après MR approuvée |
+| `home` | Lab personnel | Proxmox home | plan uniquement |
+
+Le **state Terraform** est stocké dans le backend HTTP natif de GitLab (un workspace par environnement), ce qui élimine le besoin d'un bucket S3 ou d'un Terraform Cloud et garde l'intégralité de la chaîne outillée au sein de GitLab.
+
 ## 4.3 Pipeline CI/CD : principe et implémentation
 
 Le pipeline CI/CD est le fil conducteur du projet. Son objectif est de transformer chaque commit en une livraison potentiellement déployable en production, de façon automatisée et traçable.
@@ -455,6 +466,24 @@ resource "talos_machine_bootstrap" "this" {
 ```
 
 Le résultat : un cluster Kubernetes opérationnel en 10 à 15 minutes par un simple `terraform apply -var-file=variables.tfvars`.
+
+### Pipeline CI/CD dédié à l'infrastructure
+
+Le déploiement de l'infrastructure Terraform est lui-même piloté par un pipeline GitLab CI en 5 stages :
+
+```
+validate → plan → security → apply → notify
+```
+
+| Stage | Action | Condition |
+|---|---|---|
+| `validate` | `terraform validate` + `fmt --check` | toutes branches |
+| `plan` | Plan avec artefact 7 jours | toutes branches |
+| `security` | tfsec — bloque sur HIGH/CRITICAL | toutes branches |
+| `apply` | Apply du plan | `main` auto / autres : manuel |
+| `notify` | Notification Slack | après apply |
+
+La détection de l'environnement est automatique : le pipeline lit la branche courante et charge le fichier `terraform/env/<env>/backend.hcl` et `terraform.tfvars` correspondant. Les secrets (tokens API Proxmox, clé SSH, hash de mot de passe) sont injectés exclusivement via des variables GitLab CI protégées et masquées — jamais dans les fichiers versionnés.
 
 ## 5.2 Pipeline CI/CD GitLab
 

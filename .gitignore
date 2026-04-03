@@ -59,12 +59,9 @@ __pycache__/
 dist/
 build/
 
-# PDFs générés
-rapport/output/
-
-# ── Claude Code ───────────────────────────────────────────
-.claude/
-**/.claude/
+# PDFs générés — inclure uniquement les PDFs de rapport/output/
+rapport/output/*
+!rapport/output/*.pdf
 
 # ── Éditeurs et OS ────────────────────────────────────────
 .DS_Store

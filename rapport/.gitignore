@@ -6,5 +6,6 @@ lib64
 share/
 pyvenv.cfg
 
-# PDFs générés
-output/
+# PDFs générés — inclure uniquement les PDFs de output/
+output/*
+!output/*.pdf
