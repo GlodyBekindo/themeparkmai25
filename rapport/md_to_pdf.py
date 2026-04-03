@@ -109,7 +109,7 @@ h6 { font-size: 12pt; color: #718096; }
 
 p { margin: 0.5em 0 0.8em 0; orphans: 3; widows: 3; }
 
-a { color: #3182ce; text-decoration: none; }
+a { color: #3182ce; text-decoration: underline; }
 a::after { content: none; }
 
 ul, ol { padding-left: 1.5em; margin: 0.5em 0 0.8em 0; }
