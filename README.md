@@ -390,7 +390,19 @@ La qualité du projet repose sur des pratiques de collaboration rigoureuses :
 
 ## 5.1 Infrastructure as Code : provisioning complet du cluster Talos
 
-La réalisation la plus significative de ce projet est le provisioning **entièrement automatisé** du cluster Kubernetes Talos Linux sur Proxmox, sans aucune intervention manuelle après `terraform apply`.
+### Évolution de l'approche : de KVM/QEMU à Proxmox + Talos
+
+Le projet a démarré avec une infrastructure locale : chaque membre de l'équipe disposait d'un serveur **KVM/QEMU** sur sa propre machine. L'idée initiale était de provisionner des VMs Debian via Terraform, puis de les configurer avec **Ansible** pour sécuriser les nœuds (durcissement SSH, firewall, fail2ban) et déployer le cluster Kubernetes avec `kubeadm`.
+
+Cette approche s'est révélée limitante à plusieurs égards : environnements hétérogènes entre membres de l'équipe, disponibilité variable des machines locales, et configuration OS manuelle incompatible avec un vrai principe d'immuabilité.
+
+Nous avons pivotté vers le serveur **Proxmox** mis à disposition par DataScientest, combiné à **Talos Linux** comme OS des nœuds. Ce changement de direction est motivé par deux convictions fortes :
+
+- **Security by design** : plutôt que de durcir un OS généraliste après installation (approche Debian + Ansible), Talos est conçu dès l'origine pour être sécurisé — pas de shell, pas de SSH, système de fichiers en lecture seule, toute configuration via API mTLS. La sécurité n'est plus un ajout, elle est structurelle.
+
+- **Conformité NIS2** : la directive européenne NIS2 (Network and Information Security), en cours de transposition dans les États membres, impose des exigences renforcées sur la gestion des accès, la traçabilité et la résilience des infrastructures critiques. Talos Linux, par son architecture immuable et son absence d'accès direct aux nœuds, s'inscrit naturellement dans ce cadre réglementaire qui deviendra le standard minimal pour les organisations concernées.
+
+La réalisation la plus significative de ce projet est donc le provisioning **entièrement automatisé** du cluster Kubernetes Talos Linux sur Proxmox, sans aucune intervention manuelle après `terraform apply`.
 
 ### Architecture Terraform
 
