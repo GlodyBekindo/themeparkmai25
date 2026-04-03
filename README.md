@@ -803,6 +803,54 @@ talosctl reset --nodes 192.168.100.12 --graceful=false
 
 Après un reset, le nœud repasse en mode maintenance. Relancer `terraform apply` pour réappliquer la configuration.
 
+**Diagnostic des services en échec (problèmes de version) :**
+
+```bash
+# Lister tous les services et leur état (Running / Stopped / Failed)
+talosctl get services --nodes 192.168.100.10
+
+# Inspecter un service en échec — chercher "version mismatch", "OCI error", "not found"
+talosctl logs --nodes 192.168.100.10 kubelet | grep -iE "error|failed|version"
+talosctl logs --nodes 192.168.100.10 etcd    | grep -iE "error|failed|version"
+
+# Lister toutes les images de conteneurs actives sur un nœud (avec leur digest)
+talosctl get images --nodes 192.168.100.10
+
+# Vérifier la version Talos installée sur chaque nœud (doit être cohérente)
+talosctl version --nodes 192.168.100.10,192.168.100.11,192.168.100.12
+
+# Simuler une mise à jour Kubernetes sans l'appliquer (dry-run)
+# Indique quelle version est disponible et quels manifestes seraient mis à jour
+talosctl upgrade-k8s --dry-run \
+  --nodes 192.168.100.10 \
+  --to 1.30.0
+```
+
+**Scan de vulnérabilités avec Trivy :**
+
+Trivy s'exécute depuis le poste local ou depuis le pipeline CI/CD. Il analyse les images utilisées par le cluster.
+
+```bash
+# Scanner l'image Talos installer pour les CVE connues
+trivy image ghcr.io/siderolabs/installer:v1.12.2
+
+# Scanner uniquement les CVE HIGH et CRITICAL
+trivy image --severity HIGH,CRITICAL \
+  ghcr.io/siderolabs/installer:v1.12.2
+
+# Obtenir la dernière version disponible sans CVE critique
+# → consulter : https://github.com/siderolabs/talos/releases
+# → ou via CLI :
+trivy image --severity CRITICAL --exit-code 1 \
+  ghcr.io/siderolabs/installer:v1.12.2 \
+  && echo "Image saine" || echo "CVE critique détectée — envisager upgrade"
+
+# Scanner une image applicative Harbor
+trivy image harbor.themepark.local/themepark/app:latest
+```
+
+> **Workflow recommandé :** intégrer `trivy image` dans le pipeline CI/CD (stage `security`) pour bloquer automatiquement tout déploiement d'image contenant une CVE HIGH ou CRITICAL. Les images Talos elles-mêmes doivent être vérifiées avant chaque upgrade de nœud.
+
 ---
 
 ## 7.2 Cluster Kubernetes — Administration
