@@ -5,7 +5,8 @@
     "SCHOOL_NAME": "DATASCIENTEST",
     "TEAM": "Projet Thème Park",
     "SESSION": "Continu DEVOPS - Mai 2025",
-    "CONTACT_EMAIL": "cyril.huguenin@gmail.com"
+    "CONTACT_EMAIL": "cyril.huguenin@gmail.com",
+    "REMERCIEMENTS": "Je tiens à remercier l'ensemble des personnes qui ont contribué, de près ou de loin, à la réalisation de ce projet et à la rédaction de ce dossier.\n\nMes remerciements vont en premier lieu à l'équipe pédagogique de DataScientest pour la qualité de l'accompagnement tout au long du cursus Ingénieur DevOps, ainsi que pour la mise à disposition de l'infrastructure Proxmox qui a rendu ce projet possible.\n\nJe remercie également mes coéquipiers, Deni Khasbulatov et Bekindo Amba, pour leur implication, leur rigueur et leur esprit d'équipe tout au long de cette aventure. La mise en place d'une infrastructure aussi complexe n'aurait pas été possible sans cette collaboration.\n\nEnfin, je remercie mes collègues et ma direction pour leur soutien et leur compréhension lors des périodes de formation, particulièrement dans le contexte exigeant d'un environnement hospitalier où la disponibilité des équipes informatiques est une contrainte permanente."
   },
   {
     "output": "dossier-projet-denis.pdf",
@@ -13,14 +14,16 @@
     "SCHOOL_NAME": "DATASCIENTEST",
     "TEAM": "Projet Thème Park",
     "SESSION": "Continu DEVOPS - Mai 2025",
-    "CONTACT_EMAIL": "de.kbtv@gmail.com"
-  },  
+    "CONTACT_EMAIL": "de.kbtv@gmail.com",
+    "REMERCIEMENTS": "Je tiens à remercier l'ensemble des personnes qui ont contribué, de près ou de loin, à la réalisation de ce projet et à la rédaction de ce dossier.\n\nMes remerciements vont en premier lieu à l'équipe pédagogique de DataScientest pour la qualité de l'accompagnement tout au long du cursus Ingénieur DevOps, ainsi que pour la mise à disposition de l'infrastructure Proxmox qui a rendu ce projet possible.\n\nJe remercie également mes coéquipiers, Cyril Huguenin et Bekindo Amba, pour leur implication, leur rigueur et leur esprit d'équipe tout au long de cette aventure.\n\nEnfin, je remercie mes proches pour leur soutien et leur patience tout au long de cette formation."
+  },
   {
     "output": "dossier-projet-bekindo.pdf",
     "DEVOPS_NAME": "BEKINDO AMBA",
     "SCHOOL_NAME": "DATASCIENTEST",
     "TEAM": "Projet Thème Park",
     "SESSION": "Continu DEVOPS - Mai 2025",
-    "CONTACT_EMAIL": "glodybekindos@gmail.com"
+    "CONTACT_EMAIL": "glodybekindos@gmail.com",
+    "REMERCIEMENTS": "Je tiens à remercier l'ensemble des personnes qui ont contribué, de près ou de loin, à la réalisation de ce projet et à la rédaction de ce dossier.\n\nMes remerciements vont en premier lieu à l'équipe pédagogique de DataScientest pour la qualité de l'accompagnement tout au long du cursus Ingénieur DevOps, ainsi que pour la mise à disposition de l'infrastructure Proxmox qui a rendu ce projet possible.\n\nJe remercie également mes coéquipiers, Cyril Huguenin et Deni Khasbulatov, pour leur implication, leur rigueur et leur esprit d'équipe tout au long de cette aventure.\n\nEnfin, je remercie mes proches pour leur soutien et leur patience tout au long de cette formation."
   }
 ]

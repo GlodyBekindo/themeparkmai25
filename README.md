@@ -28,13 +28,7 @@
 
 # Remerciements
 
-Je tiens à remercier l'ensemble des personnes qui ont contribué, de près ou de loin, à la réalisation de ce projet et à la rédaction de ce dossier.
-
-Mes remerciements vont en premier lieu à l'équipe pédagogique de DataScientest pour la qualité de l'accompagnement tout au long du cursus Ingénieur DevOps, ainsi que pour la mise à disposition de l'infrastructure Proxmox qui a rendu ce projet possible.
-
-Je remercie également mes coéquipiers, Deni Khasbulatov et Bekindo Amba, pour leur implication, leur rigueur et leur esprit d'équipe tout au long de cette aventure. La mise en place d'une infrastructure aussi complexe n'aurait pas été possible sans cette collaboration.
-
-Enfin, je remercie mes collègues et ma direction pour leur soutien et leur compréhension lors des périodes de formation, particulièrement dans le contexte exigeant d'un environnement hospitalier où la disponibilité des équipes informatiques est une contrainte permanente.
+{{REMERCIEMENTS}}
 
 <div class="page-break"></div>
 
@@ -678,6 +672,130 @@ Cette situation illustre plusieurs bonnes pratiques à retenir :
 3. **Approche systématique du diagnostic** : nous avons progressé par élimination (réseau → disque → version → config) plutôt que de multiplier les modifications simultanées, ce qui aurait rendu le diagnostic impossible.
 
 4. **Documenter les incidents** : cette situation est désormais documentée dans le README du projet Terraform, ce qui permettra à un futur membre de l'équipe d'éviter de reproduire le même parcours de diagnostic.
+
+<div class="page-break"></div>
+
+# 7. Maintien en Conditions Opérationnelles
+
+Cette section constitue le guide opérateur du projet. Elle couvre les procédures quotidiennes et d'urgence pour maintenir les trois couches de la plateforme : l'OS des nœuds Kubernetes (Talos Linux), le cluster Kubernetes, et l'application Thème Park.
+
+---
+
+## 7.1 Talos Linux — Administration des nœuds
+
+### Installation de `talosctl`
+
+`talosctl` est le seul outil d'administration des nœuds Talos. Il n'existe pas d'accès SSH. La version de `talosctl` **doit correspondre exactement** à la version de Talos installée sur les nœuds (`v1.12.2`).
+
+```bash
+# Télécharger la version exacte
+curl -sL https://github.com/siderolabs/talos/releases/download/v1.12.2/talosctl-linux-amd64 \
+  -o /tmp/talosctl
+
+# Rendre exécutable et installer
+chmod +x /tmp/talosctl
+sudo mv /tmp/talosctl /usr/local/bin/talosctl
+
+# Vérifier la version
+talosctl version --client
+# → Tag: v1.12.2
+```
+
+> **Règle absolue :** ne jamais utiliser une version de `talosctl` différente de celle de l'ISO. Toute divergence entraîne des comportements imprévisibles lors des opérations de configuration.
+
+### Configuration de l'accès
+
+Le fichier `talosconfig` (généré par Terraform dans `infrastructure/terraform-talos/talosconfig/`) contient les certificats mTLS et les endpoints. Il doit rester confidentiel.
+
+```bash
+# Pointer vers le talosconfig du projet
+export TALOSCONFIG=./infrastructure/terraform-talos/talosconfig/talosconfig
+
+# Ou l'installer en config par défaut
+cp infrastructure/terraform-talos/talosconfig/talosconfig ~/.talos/config
+```
+
+### Commandes essentielles
+
+**Vérification de l'état du cluster :**
+
+```bash
+# Santé globale du cluster
+talosctl health --nodes 192.168.100.10
+
+# État de chaque nœud
+talosctl get members --nodes 192.168.100.10
+
+# Dashboard temps réel (CPU, mémoire, pods)
+talosctl dashboard --nodes 192.168.100.10
+```
+
+**Consultation des logs :**
+
+```bash
+# Logs système d'un nœud
+talosctl logs --nodes 192.168.100.10 machined
+
+# Logs d'un service spécifique (kubelet, etcd, containerd)
+talosctl logs --nodes 192.168.100.10 kubelet
+talosctl logs --nodes 192.168.100.10 etcd
+
+# Logs en temps réel (-f)
+talosctl logs -f --nodes 192.168.100.10 kubelet
+```
+
+**Redémarrage d'un nœud :**
+
+```bash
+# Reboot propre (attend que le nœud soit prêt)
+talosctl reboot --nodes 192.168.100.11   # worker1
+
+# Reboot de tous les workers (jamais le CP en premier)
+talosctl reboot --nodes 192.168.100.11,192.168.100.12
+```
+
+> **Ordre obligatoire :** toujours redémarrer les workers avant le control plane. Un reboot du control plane alors que etcd n'a pas de quorum peut rendre le cluster inaccessible.
+
+**Mise à jour de Talos (upgrade) :**
+
+```bash
+# Mettre à jour un nœud vers une nouvelle version
+talosctl upgrade \
+  --nodes 192.168.100.11 \
+  --image ghcr.io/siderolabs/installer:v1.12.3
+
+# Vérifier la progression
+talosctl get upgrade --nodes 192.168.100.11
+```
+
+Mettre à jour les workers en premier, le control plane en dernier. Attendre que chaque nœud soit `Ready` avant de passer au suivant (`kubectl get nodes`).
+
+**Réinitialisation d'urgence :**
+
+```bash
+# ⚠️ DESTRUCTIF — efface le disque et reboot sur l'ISO
+talosctl reset --nodes 192.168.100.12 --graceful=false
+```
+
+Après un reset, le nœud repasse en mode maintenance. Relancer `terraform apply` pour réappliquer la configuration.
+
+---
+
+## 7.2 Cluster Kubernetes — Administration
+
+> *Section à compléter lors de la mise en place du cluster de production.*
+
+Les procédures couvriront : accès `kubectl`, gestion des namespaces, mise à l'échelle des pods, rollback de déploiement, gestion des PersistentVolumes, et rotation des certificats.
+
+---
+
+## 7.3 Application Thème Park — Opérations courantes
+
+> *Section à compléter lors du déploiement de l'application.*
+
+Les procédures couvriront : mise à jour de l'application via le pipeline CI/CD, rollback vers une version précédente, consultation des logs applicatifs dans Grafana/Loki, et procédure de restauration de la base de données.
+
+---
 
 <div class="page-break"></div>
 
