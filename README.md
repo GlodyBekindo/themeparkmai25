@@ -205,6 +205,7 @@ Chaque brique technologique a fait l'objet d'une évaluation par rapport aux alt
 | **Ingress Controller** | Nginx Ingress | Traefik, HAProxy Ingress | Nginx offre la maturité la plus éprouvée, une intégration native avec cert-manager et une documentation exhaustive. Traefik est pertinent pour des architectures microservices dynamiques mais ajoute de la complexité pour un premier cluster. |
 | **Sauvegarde** | Velero | Kasten K10, scripts cron | Standard CNCF : sauvegarde cohérente des PersistentVolumes et des manifestes Kubernetes en une seule opération. Kasten K10 est plus complet mais payant au-delà d'un certain volume. Les scripts cron ne gèrent pas la consistance applicative. |
 | **Gestion des secrets** | HashiCorp Vault | Sealed Secrets, SOPS | Vault est la référence industrie : AppRole pour le CI/CD, rotation dynamique des credentials, audit log natif. Sealed Secrets est plus simple mais limité au chiffrement statique. SOPS convient aux secrets versionnés mais ne gère pas la rotation. |
+| **CI/CD** | GitLab CI/CD | GitHub Actions, Jenkins | GitLab intègre SCM, CI/CD, registry, gestion du state Terraform et mirroring dans une seule plateforme self-hostable. GitHub Actions dépend de GitHub SaaS. Jenkins est puissant mais demande une infrastructure dédiée et une maintenance lourde. GitLab couvre l'ensemble du cycle DevOps sans outillage tiers. |
 
 <div class="page-break"></div>
 
