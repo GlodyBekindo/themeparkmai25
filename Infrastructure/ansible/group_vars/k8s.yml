@@ -1,0 +1,13 @@
+---
+# Kubernetes version channel used by the official pkgs.k8s.io repositories.
+# Keep this pinned for reproducibility.
+k8s_version_minor: "1.34"
+
+# Calico default pod CIDR.
+pod_network_cidr: "192.168.0.0/16"
+
+# Generated dynamically in CI inventory, fallback only.
+control_plane_ip: "192.168.100.11"
+
+# Generated dynamically from TF_VAR_vm_ip_base, fallback only.
+metallb_ip_range: "192.168.100.240-192.168.100.250"
