@@ -54,6 +54,7 @@ variables:
     - cp "$SSH_KNOWN_HOSTS" ~/.ssh/known_hosts
     - chmod 644 ~/.ssh/known_hosts
     - export THEMEPARK_SSH_KEY_PATH="$HOME/.ssh/terraform_proxmox"
+    - export TF_VAR_proxmox_ssh_private_key="$(cat "$THEMEPARK_SSH_KEY_PATH")"
     - terraform -chdir="$TF_ROOT" version
     - terraform -chdir="$TF_ROOT" init -reconfigure
   cache:
