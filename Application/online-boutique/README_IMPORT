@@ -1,0 +1,12 @@
+# Emplacement applicatif Online Boutique
+
+À terme, importez ici le dépôt applicatif :
+
+https://github.com/DataScientest/microservice-devops-project.git
+
+Le pipeline est prévu pour détecter automatiquement `Application/online-boutique/helm-chart/Chart.yaml`.
+
+- Si le chart existe ici : déploiement du chart local du dépôt GitLab.
+- Si le chart n'existe pas encore : déploiement du chart OCI officiel Online Boutique.
+
+Ne placez pas de secrets dans ce dossier.
