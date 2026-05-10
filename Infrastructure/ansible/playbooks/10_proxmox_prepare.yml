@@ -1,0 +1,190 @@
+---
+- name: Prepare Proxmox host for Terraform-managed Kubernetes VMs
+  hosts: proxmox
+  become: true
+  gather_facts: true
+
+  vars:
+    proxmox_template_id: 9999
+    proxmox_template_name: debian-template
+    proxmox_storage: vmdata
+    proxmox_bridge_name: vmbr1
+    proxmox_vm_ip_base: "{{ lookup('env', 'TF_VAR_vm_ip_base') | default('192.168.100', true) }}"
+    proxmox_bridge_ip: "{{ proxmox_vm_ip_base }}.1/24"
+    proxmox_nat_subnet: "{{ proxmox_vm_ip_base }}.0/24"
+    proxmox_external_bridge: vmbr0
+    debian_cloud_image_url: "https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericcloud-amd64.qcow2"
+    debian_cloud_image_qcow2: "/tmp/debian-12-genericcloud-amd64.qcow2"
+    debian_cloud_image_raw: "/var/lib/vz/images/debian-12-genericcloud-amd64.raw"
+
+  tasks:
+    - name: Install Proxmox preparation packages
+      ansible.builtin.apt:
+        name:
+          - dnsmasq
+          - iptables-persistent
+          - curl
+        state: present
+        update_cache: true
+
+    - name: Persist IPv4 forwarding in sysctl.conf
+      ansible.builtin.lineinfile:
+        path: /etc/sysctl.conf
+        regexp: '^net\.ipv4\.ip_forward='
+        line: 'net.ipv4.ip_forward=1'
+        create: true
+
+    - name: Enable IPv4 forwarding immediately
+      ansible.builtin.command: sysctl -w net.ipv4.ip_forward=1
+      changed_when: false
+
+    - name: Ensure vmbr1 exists in Proxmox network config
+      ansible.builtin.blockinfile:
+        path: /etc/network/interfaces
+        marker: "# {mark} ANSIBLE MANAGED VMBR1 THEMEPARK"
+        block: |
+          auto {{ proxmox_bridge_name }}
+          iface {{ proxmox_bridge_name }} inet static
+              address {{ proxmox_bridge_ip }}
+              bridge-ports none
+              bridge-stp off
+              bridge-fd 0
+      notify: Reload networking
+
+    - name: Configure dnsmasq DHCP for vmbr1
+      ansible.builtin.copy:
+        dest: /etc/dnsmasq.d/vmbr1.conf
+        mode: "0644"
+        content: |
+          interface={{ proxmox_bridge_name }}
+          bind-interfaces
+          dhcp-range={{ proxmox_vm_ip_base }}.50,{{ proxmox_vm_ip_base }}.100,12h
+          dhcp-option=3,{{ proxmox_vm_ip_base }}.1
+          dhcp-option=6,{{ lookup('env', 'TF_VAR_vm_dns') | default('1.1.1.1', true) }},8.8.8.8
+          port=0
+      notify: Restart dnsmasq
+
+    - name: Check NAT masquerade rule
+      ansible.builtin.command: >
+        iptables -t nat -C POSTROUTING
+        -s {{ proxmox_nat_subnet }}
+        -o {{ proxmox_external_bridge }}
+        -j MASQUERADE
+      register: nat_check
+      failed_when: false
+      changed_when: false
+
+    - name: Create NAT masquerade rule if missing
+      ansible.builtin.command: >
+        iptables -t nat -A POSTROUTING
+        -s {{ proxmox_nat_subnet }}
+        -o {{ proxmox_external_bridge }}
+        -j MASQUERADE
+      when: nat_check.rc != 0
+
+    - name: Check forward rule vmbr1 to external bridge
+      ansible.builtin.command: >
+        iptables -C FORWARD
+        -i {{ proxmox_bridge_name }}
+        -o {{ proxmox_external_bridge }}
+        -j ACCEPT
+      register: forward_out_check
+      failed_when: false
+      changed_when: false
+
+    - name: Create forward rule vmbr1 to external bridge if missing
+      ansible.builtin.command: >
+        iptables -A FORWARD
+        -i {{ proxmox_bridge_name }}
+        -o {{ proxmox_external_bridge }}
+        -j ACCEPT
+      when: forward_out_check.rc != 0
+
+    - name: Check established forward rule external bridge to vmbr1
+      ansible.builtin.command: >
+        iptables -C FORWARD
+        -i {{ proxmox_external_bridge }}
+        -o {{ proxmox_bridge_name }}
+        -m state --state RELATED,ESTABLISHED
+        -j ACCEPT
+      register: forward_in_check
+      failed_when: false
+      changed_when: false
+
+    - name: Create established forward rule external bridge to vmbr1 if missing
+      ansible.builtin.command: >
+        iptables -A FORWARD
+        -i {{ proxmox_external_bridge }}
+        -o {{ proxmox_bridge_name }}
+        -m state --state RELATED,ESTABLISHED
+        -j ACCEPT
+      when: forward_in_check.rc != 0
+
+    - name: Persist iptables rules
+      ansible.builtin.command: netfilter-persistent save
+      changed_when: false
+
+    - name: Allow snippets on local storage
+      ansible.builtin.command: pvesm set local --content iso,snippets,backup,images,rootdir
+      changed_when: false
+
+    - name: Check required Proxmox storage exists
+      ansible.builtin.command: pvesm status
+      register: pvesm_status
+      changed_when: false
+
+    - name: Fail if expected storage is missing
+      ansible.builtin.fail:
+        msg: "The Proxmox storage '{{ proxmox_storage }}' is required by Infrastructure/Proxmox/main.tf but was not found. Create or rename the storage in Proxmox, or update Terraform intentionally."
+      when: proxmox_storage not in pvesm_status.stdout
+
+    - name: Check if Debian template already exists
+      ansible.builtin.command: qm status {{ proxmox_template_id }}
+      register: template_check
+      failed_when: false
+      changed_when: false
+
+    - name: Download Debian cloud image
+      ansible.builtin.get_url:
+        url: "{{ debian_cloud_image_url }}"
+        dest: "{{ debian_cloud_image_qcow2 }}"
+        mode: "0644"
+      when: template_check.rc != 0
+
+    - name: Convert Debian image to raw
+      ansible.builtin.command: >
+        qemu-img convert -f qcow2 -O raw
+        {{ debian_cloud_image_qcow2 }}
+        {{ debian_cloud_image_raw }}
+      when: template_check.rc != 0
+
+    - name: Create Debian template VM
+      ansible.builtin.command: qm create {{ proxmox_template_id }} --name {{ proxmox_template_name }}
+      when: template_check.rc != 0
+
+    - name: Import Debian disk into Proxmox storage
+      ansible.builtin.command: >
+        qm importdisk {{ proxmox_template_id }}
+        {{ debian_cloud_image_raw }}
+        {{ proxmox_storage }}
+      when: template_check.rc != 0
+
+    - name: Configure Debian template
+      ansible.builtin.shell: |
+        set -e
+        qm set {{ proxmox_template_id }} --scsi0 {{ proxmox_storage }}:vm-{{ proxmox_template_id }}-disk-0 --boot order=scsi0
+        qm set {{ proxmox_template_id }} --serial0 socket --vga serial0
+        qm set {{ proxmox_template_id }} --agent enabled=1
+        qm template {{ proxmox_template_id }}
+      when: template_check.rc != 0
+
+  handlers:
+    - name: Reload networking
+      ansible.builtin.command: ifreload -a
+      failed_when: false
+
+    - name: Restart dnsmasq
+      ansible.builtin.systemd:
+        name: dnsmasq
+        state: restarted
+        enabled: true
