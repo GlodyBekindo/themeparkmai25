@@ -82,3 +82,9 @@ variable "vm_password_hash" {
   type        = string
   sensitive   = true
 }
+variable "proxmox_ssh_private_key" {
+  description = "Clé privée SSH Proxmox injectée par GitLab CI depuis la variable File PROXMOX_SSH_PRIVATE_KEY"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
