@@ -1,12 +1,13 @@
-# Emplacement applicatif Online Boutique
+# Online Boutique source location
 
-À terme, importez ici le dépôt applicatif :
+This directory is intentionally lightweight in the integration pack.
+
+The GitLab pipeline runs `ci/prepare_online_boutique_source.sh` and clones:
 
 https://github.com/DataScientest/microservice-devops-project.git
 
-Le pipeline est prévu pour détecter automatiquement `Application/online-boutique/helm-chart/Chart.yaml`.
+If you want the repository to be fully self-contained, import the upstream project content into this directory while keeping this path:
 
-- Si le chart existe ici : déploiement du chart local du dépôt GitLab.
-- Si le chart n'existe pas encore : déploiement du chart OCI officiel Online Boutique.
+Application/online-boutique/
 
-Ne placez pas de secrets dans ce dossier.
+Do not move the existing Infrastructure directory.
