@@ -1,0 +1,2 @@
+include:
+  - local: "Infrastructure/Proxmox/.gitlab-ci.yml"
