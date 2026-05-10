@@ -1,0 +1,26 @@
+# Values used by GitLab CI for the prod release.
+# images.repository and images.tag are injected by the pipeline.
+images:
+  repository: ""
+  tag: ""
+
+serviceAccounts:
+  create: false
+
+frontend:
+  externalService: false
+  platform: onprem
+  cymbalBranding: false
+
+loadGenerator:
+  create: false
+
+networkPolicies:
+  create: false
+
+securityContext:
+  enable: true
+
+seccompProfile:
+  enable: true
+  type: RuntimeDefault
