@@ -8,11 +8,21 @@ workflow:
 
 stages:
   - validate
+  - proxmox_prepare
   - plan
-  - deploy
+  - deploy_infra
+  - export_infra
+  - bootstrap_k8s
+  - prepare_app
+  - build_app
+  - deploy_app
+  - verify_app
+  - optional_monitoring
 
 variables:
   TF_ROOT: "Infrastructure/Proxmox"
+  APP_ROOT: "Application/online-boutique"
+  K8S_INVENTORY: "Infrastructure/ansible/inventory/generated/k8s.ini"
   TF_IN_AUTOMATION: "true"
   TF_INPUT: "false"
   TF_STATE_NAME: "proxmox-prod"
@@ -29,12 +39,9 @@ variables:
   TF_HTTP_USERNAME: "gitlab-ci-token"
   TF_HTTP_PASSWORD: "${CI_JOB_TOKEN}"
 
-.default_terraform:
-  image:
-    name: hashicorp/terraform:1.13.4
-    entrypoint: [""]
+.default_secret_setup:
   before_script:
-    - apk add --no-cache bash openssh-client git
+    - apk add --no-cache bash openssh-client git python3 jq rsync
     - mkdir -p ~/.ssh
     - chmod 700 ~/.ssh
     - |
@@ -51,6 +58,21 @@ variables:
     - chmod 600 ~/.ssh/terraform_proxmox
     - cp "$SSH_KNOWN_HOSTS" ~/.ssh/known_hosts
     - chmod 644 ~/.ssh/known_hosts
+    - export THEMEPARK_SSH_KEY_PATH="$HOME/.ssh/terraform_proxmox"
+
+.default_terraform:
+  image:
+    name: hashicorp/terraform:1.13.4
+    entrypoint: [""]
+  before_script:
+    - apk add --no-cache bash openssh-client git python3 jq
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - cp "$PROXMOX_SSH_PRIVATE_KEY" ~/.ssh/terraform_proxmox
+    - chmod 600 ~/.ssh/terraform_proxmox
+    - cp "$SSH_KNOWN_HOSTS" ~/.ssh/known_hosts
+    - chmod 644 ~/.ssh/known_hosts
+    - export THEMEPARK_SSH_KEY_PATH="$HOME/.ssh/terraform_proxmox"
     - terraform -chdir="$TF_ROOT" version
     - terraform -chdir="$TF_ROOT" init -reconfigure
   cache:
@@ -59,20 +81,90 @@ variables:
       - ${TF_ROOT}/.terraform/
       - ${TF_ROOT}/.terraform.lock.hcl
 
+preflight:variables:
+  image: python:3.12-alpine
+  stage: validate
+  script:
+    - python3 ci/preflight_env.py
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
 terraform:validate:
-  extends: .default_terraform
+  image:
+    name: hashicorp/terraform:1.13.4
+    entrypoint: [""]
   stage: validate
   script:
     - terraform -chdir="$TF_ROOT" fmt -check -recursive
+    - terraform -chdir="$TF_ROOT" init -backend=false
     - terraform -chdir="$TF_ROOT" validate
   rules:
-    - changes:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
         - Infrastructure/Proxmox/**/*
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      changes:
+        - Infrastructure/Proxmox/**/*
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
+ansible:syntax:
+  image: python:3.12-slim
+  stage: validate
+  before_script:
+    - pip install ansible
+  script:
+    - ansible-playbook --syntax-check Infrastructure/ansible/playbooks/10_proxmox_prepare.yml
+    - ansible-playbook --syntax-check Infrastructure/ansible/playbooks/20_k8s_prereqs.yml
+    - ansible-playbook --syntax-check Infrastructure/ansible/playbooks/21_k8s_control_plane.yml
+    - ansible-playbook --syntax-check Infrastructure/ansible/playbooks/22_k8s_workers.yml
+    - ansible-playbook --syntax-check Infrastructure/ansible/playbooks/23_k8s_addons.yml
+    - ansible-playbook --syntax-check Infrastructure/ansible/playbooks/24_monitoring_optional.yml
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        - Infrastructure/ansible/**/*
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      changes:
+        - Infrastructure/ansible/**/*
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
+proxmox:prepare:
+  image: python:3.12-alpine
+  stage: proxmox_prepare
+  before_script:
+    - apk add --no-cache bash openssh-client rsync git py3-pip
+    - pip install --break-system-packages ansible
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - cp "$PROXMOX_SSH_PRIVATE_KEY" ~/.ssh/terraform_proxmox
+    - chmod 600 ~/.ssh/terraform_proxmox
+    - cp "$SSH_KNOWN_HOSTS" ~/.ssh/known_hosts
+    - chmod 644 ~/.ssh/known_hosts
+    - export THEMEPARK_SSH_KEY_PATH="$HOME/.ssh/terraform_proxmox"
+  script:
+    - PROXMOX_HOST="$(python3 ci/extract_proxmox_host.py)"
+    - |
+      cat > Infrastructure/ansible/inventory/proxmox-ci.ini <<EOF_INVENTORY
+      [proxmox]
+      pve ansible_host=${PROXMOX_HOST} ansible_user=root ansible_ssh_private_key_file=${THEMEPARK_SSH_KEY_PATH}
+      EOF_INVENTORY
+    - ansible-playbook -i Infrastructure/ansible/inventory/proxmox-ci.ini Infrastructure/ansible/playbooks/10_proxmox_prepare.yml
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      changes:
+        - Infrastructure/ansible/playbooks/10_proxmox_prepare.yml
+        - Infrastructure/Proxmox/**/*
+        - .gitlab-ci.yml
+        - ci/**/*
     - if: '$CI_PIPELINE_SOURCE == "web"'
 
 terraform:plan:
   extends: .default_terraform
   stage: plan
+  needs:
+    - job: proxmox:prepare
+      optional: true
   script:
     - terraform -chdir="$TF_ROOT" plan -out=tfplan
     - terraform -chdir="$TF_ROOT" show -no-color tfplan > "${TF_ROOT}/tfplan.txt"
@@ -83,33 +175,282 @@ terraform:plan:
       - ${TF_ROOT}/tfplan
       - ${TF_ROOT}/tfplan.txt
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes:
-        - Infrastructure/Proxmox/**/*
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
       changes:
         - Infrastructure/Proxmox/**/*
+        - Infrastructure/ansible/playbooks/10_proxmox_prepare.yml
+        - .gitlab-ci.yml
+        - ci/**/*
     - if: '$CI_PIPELINE_SOURCE == "web"'
 
 terraform:apply:
   extends: .default_terraform
-  stage: deploy
+  stage: deploy_infra
   environment:
-    name: production
+    name: production-infrastructure
   resource_group: proxmox-production
   needs:
     - job: terraform:plan
       artifacts: true
+      optional: true
   script:
-    - terraform -chdir="$TF_ROOT" apply -auto-approve tfplan
+    - |
+      if [ -f "${TF_ROOT}/tfplan" ]; then
+        terraform -chdir="$TF_ROOT" apply -auto-approve tfplan
+      else
+        echo "No tfplan artifact found; skipping apply."
+      fi
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      changes:
+        - Infrastructure/Proxmox/**/*
+        - Infrastructure/ansible/playbooks/10_proxmox_prepare.yml
+        - .gitlab-ci.yml
+        - ci/**/*
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
+terraform:outputs:
+  extends: .default_terraform
+  stage: export_infra
+  needs:
+    - job: terraform:apply
+      optional: true
+  script:
     - terraform -chdir="$TF_ROOT" output -json > "${TF_ROOT}/terraform-outputs.json"
+    - python3 ci/generate_k8s_inventory.py "${TF_ROOT}/terraform-outputs.json" "$K8S_INVENTORY"
   artifacts:
     when: always
     expire_in: 30 days
     paths:
       - ${TF_ROOT}/terraform-outputs.json
+      - ${K8S_INVENTORY}
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
-      changes:
-        - Infrastructure/Proxmox/**/*
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
+kubernetes:bootstrap:
+  image: python:3.12-alpine
+  stage: bootstrap_k8s
+  needs:
+    - job: terraform:outputs
+      artifacts: true
+  before_script:
+    - apk add --no-cache bash openssh-client rsync git py3-pip
+    - pip install --break-system-packages ansible
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - cp "$PROXMOX_SSH_PRIVATE_KEY" ~/.ssh/terraform_proxmox
+    - chmod 600 ~/.ssh/terraform_proxmox
+    - cp "$SSH_KNOWN_HOSTS" ~/.ssh/known_hosts
+    - chmod 644 ~/.ssh/known_hosts
+    - export THEMEPARK_SSH_KEY_PATH="$HOME/.ssh/terraform_proxmox"
+  script:
+    - python3 ci/generate_k8s_inventory.py "${TF_ROOT}/terraform-outputs.json" "$K8S_INVENTORY"
+    - bash ci/wait_for_ssh.sh "$K8S_INVENTORY" 900
+    - ansible-playbook -i "$K8S_INVENTORY" Infrastructure/ansible/playbooks/20_k8s_prereqs.yml
+    - ansible-playbook -i "$K8S_INVENTORY" Infrastructure/ansible/playbooks/21_k8s_control_plane.yml
+    - ansible-playbook -i "$K8S_INVENTORY" Infrastructure/ansible/playbooks/22_k8s_workers.yml
+    - ansible-playbook -i "$K8S_INVENTORY" Infrastructure/ansible/playbooks/23_k8s_addons.yml
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - ${K8S_INVENTORY}
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
+app:prepare-source:
+  image: alpine/git:2.47.2
+  stage: prepare_app
+  script:
+    - sh ci/prepare_online_boutique_source.sh
+  artifacts:
+    when: always
+    expire_in: 1 day
+    paths:
+      - Application/online-boutique/
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
+app:build-images:
+  image:
+    name: gcr.io/kaniko-project/executor:debug
+    entrypoint: [""]
+  stage: build_app
+  needs:
+    - job: app:prepare-source
+      artifacts: true
+  before_script:
+    - mkdir -p /kaniko/.docker
+    - |
+      cat > /kaniko/.docker/config.json <<EOF_DOCKER
+      {"auths":{"${CI_REGISTRY}":{"username":"${CI_REGISTRY_USER}","password":"${CI_REGISTRY_PASSWORD}"}}}
+      EOF_DOCKER
+  script:
+    - |
+      set -e
+      SERVICES="
+      emailservice:src/emailservice:Dockerfile
+      productcatalogservice:src/productcatalogservice:Dockerfile
+      recommendationservice:src/recommendationservice:Dockerfile
+      shippingservice:src/shippingservice:Dockerfile
+      checkoutservice:src/checkoutservice:Dockerfile
+      paymentservice:src/paymentservice:Dockerfile
+      currencyservice:src/currencyservice:Dockerfile
+      cartservice:src/cartservice/src:Dockerfile
+      frontend:src/frontend:Dockerfile
+      adservice:src/adservice:Dockerfile
+      loadgenerator:src/loadgenerator:Dockerfile
+      "
+
+      for item in $SERVICES; do
+        SERVICE_NAME="${item%%:*}"
+        REST="${item#*:}"
+        SERVICE_CONTEXT="${REST%%:*}"
+        DOCKERFILE_NAME="${REST##*:}"
+        echo "Building ${SERVICE_NAME} from ${APP_ROOT}/${SERVICE_CONTEXT}"
+        /kaniko/executor \
+          --context "${CI_PROJECT_DIR}/${APP_ROOT}/${SERVICE_CONTEXT}" \
+          --dockerfile "${CI_PROJECT_DIR}/${APP_ROOT}/${SERVICE_CONTEXT}/${DOCKERFILE_NAME}" \
+          --destination "${CI_REGISTRY_IMAGE}/${SERVICE_NAME}:${CI_COMMIT_SHORT_SHA}" \
+          --cache=true \
+          --snapshot-mode=redo
+      done
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
+.deploy_online_boutique_template:
+  image: alpine:3.20
+  stage: deploy_app
+  before_script:
+    - apk add --no-cache bash openssh-client rsync python3 coreutils
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - cp "$PROXMOX_SSH_PRIVATE_KEY" ~/.ssh/terraform_proxmox
+    - chmod 600 ~/.ssh/terraform_proxmox
+    - cp "$SSH_KNOWN_HOSTS" ~/.ssh/known_hosts
+    - chmod 644 ~/.ssh/known_hosts
+    - export THEMEPARK_SSH_KEY_PATH="$HOME/.ssh/terraform_proxmox"
+  script:
+    - bash ci/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" "sudo mkdir -p /opt/themepark/online-boutique /opt/themepark/online-boutique-values && sudo chown -R ${TF_VAR_ssh_user}:${TF_VAR_ssh_user} /opt/themepark"
+    - bash ci/control_plane_rsync.sh "${TF_ROOT}/terraform-outputs.json" "Application/online-boutique/" "/opt/themepark/online-boutique/"
+    - bash ci/control_plane_rsync.sh "${TF_ROOT}/terraform-outputs.json" "Infrastructure/k8s/apps/online-boutique/" "/opt/themepark/online-boutique-values/"
+    - bash ci/control_plane_rsync.sh "${TF_ROOT}/terraform-outputs.json" "ci/deploy_online_boutique_remote.sh" "/tmp/deploy_online_boutique_remote.sh"
+    - REGISTRY_PASSWORD_B64="$(printf '%s' "$CI_REGISTRY_PASSWORD" | base64 -w0)"
+    - |
+      bash ci/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" \
+        "sudo chmod +x /tmp/deploy_online_boutique_remote.sh && sudo DEPLOY_ENV='${DEPLOY_ENV}' CI_REGISTRY='${CI_REGISTRY}' CI_REGISTRY_USER='${CI_REGISTRY_USER}' REGISTRY_PASSWORD_B64='${REGISTRY_PASSWORD_B64}' CI_REGISTRY_IMAGE='${CI_REGISTRY_IMAGE}' CI_COMMIT_SHORT_SHA='${CI_COMMIT_SHORT_SHA}' /tmp/deploy_online_boutique_remote.sh"
+
+app:deploy-dev:
+  extends: .deploy_online_boutique_template
+  environment:
+    name: dev
+  variables:
+    DEPLOY_ENV: "dev"
+  needs:
+    - job: terraform:outputs
+      artifacts: true
+    - job: kubernetes:bootstrap
+      artifacts: true
+    - job: app:prepare-source
+      artifacts: true
+    - job: app:build-images
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
+app:verify-dev:
+  image: alpine:3.20
+  stage: verify_app
+  needs:
+    - job: terraform:outputs
+      artifacts: true
+    - job: app:deploy-dev
+  before_script:
+    - apk add --no-cache bash openssh-client python3
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - cp "$PROXMOX_SSH_PRIVATE_KEY" ~/.ssh/terraform_proxmox
+    - chmod 600 ~/.ssh/terraform_proxmox
+    - cp "$SSH_KNOWN_HOSTS" ~/.ssh/known_hosts
+    - chmod 644 ~/.ssh/known_hosts
+    - export THEMEPARK_SSH_KEY_PATH="$HOME/.ssh/terraform_proxmox"
+  script:
+    - |
+      bash ci/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" \
+        "sudo kubectl rollout status deployment/frontend -n online-boutique-dev --timeout=300s && sudo kubectl -n online-boutique-dev run smoke-dev-${CI_PIPELINE_ID} --rm -i --restart=Never --image=curlimages/curl:8.9.1 -- curl -fsS http://frontend/ >/tmp/smoke-dev.html && sudo kubectl get pods -n online-boutique-dev -o wide"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
+app:deploy-prod:
+  extends: .deploy_online_boutique_template
+  environment:
+    name: prod
+  variables:
+    DEPLOY_ENV: "prod"
+  needs:
+    - job: terraform:outputs
+      artifacts: true
+    - job: app:verify-dev
+    - job: app:prepare-source
+      artifacts: true
+    - job: app:build-images
+  when: manual
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
+app:verify-prod:
+  image: alpine:3.20
+  stage: verify_app
+  needs:
+    - job: terraform:outputs
+      artifacts: true
+    - job: app:deploy-prod
+  before_script:
+    - apk add --no-cache bash openssh-client python3
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - cp "$PROXMOX_SSH_PRIVATE_KEY" ~/.ssh/terraform_proxmox
+    - chmod 600 ~/.ssh/terraform_proxmox
+    - cp "$SSH_KNOWN_HOSTS" ~/.ssh/known_hosts
+    - chmod 644 ~/.ssh/known_hosts
+    - export THEMEPARK_SSH_KEY_PATH="$HOME/.ssh/terraform_proxmox"
+  script:
+    - |
+      bash ci/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" \
+        "sudo kubectl rollout status deployment/frontend -n online-boutique-prod --timeout=300s && sudo kubectl -n online-boutique-prod run smoke-prod-${CI_PIPELINE_ID} --rm -i --restart=Never --image=curlimages/curl:8.9.1 -- curl -fsS http://frontend/ >/tmp/smoke-prod.html && sudo kubectl get pods -n online-boutique-prod -o wide"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
+monitoring:install:
+  image: python:3.12-alpine
+  stage: optional_monitoring
+  needs:
+    - job: terraform:outputs
+      artifacts: true
+    - job: kubernetes:bootstrap
+      artifacts: true
+  before_script:
+    - apk add --no-cache bash openssh-client rsync git py3-pip
+    - pip install --break-system-packages ansible
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - cp "$PROXMOX_SSH_PRIVATE_KEY" ~/.ssh/terraform_proxmox
+    - chmod 600 ~/.ssh/terraform_proxmox
+    - cp "$SSH_KNOWN_HOSTS" ~/.ssh/known_hosts
+    - chmod 644 ~/.ssh/known_hosts
+    - export THEMEPARK_SSH_KEY_PATH="$HOME/.ssh/terraform_proxmox"
+  script:
+    - python3 ci/generate_k8s_inventory.py "${TF_ROOT}/terraform-outputs.json" "$K8S_INVENTORY"
+    - ansible-playbook -i "$K8S_INVENTORY" Infrastructure/ansible/playbooks/24_monitoring_optional.yml
+  when: manual
+  allow_failure: true
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "web"'
