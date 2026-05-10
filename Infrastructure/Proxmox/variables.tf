@@ -40,7 +40,7 @@ variable "vm_cores" {
 }
 variable "vm_memory" {
   type    = number
-  default = 2048
+  default = 4096
 }
 variable "vm_disk_gb" {
   type    = number
