@@ -5,7 +5,7 @@ INVENTORY_FILE="${1:?Usage: wait_for_ssh.sh <inventory.ini>}"
 TIMEOUT_SECONDS="${2:-900}"
 KEY_PATH="${THEMEPARK_SSH_KEY_PATH:-$HOME/.ssh/terraform_proxmox}"
 SSH_USER="${TF_VAR_ssh_user:?TF_VAR_ssh_user is required}"
-PROXMOX_HOST="$(python3 ci/extract_proxmox_host.py)"
+PROXMOX_HOST="$(python3 CI/extract_proxmox_host.py)"
 
 mapfile -t IPS < <(awk -F'ansible_host=' '/ansible_host=/ {print $2}' "$INVENTORY_FILE" | awk '{print $1}')
 
