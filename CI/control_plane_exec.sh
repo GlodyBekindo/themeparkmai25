@@ -11,7 +11,7 @@ shift
 REMOTE_COMMAND="$*"
 
 KEY_PATH="${THEMEPARK_SSH_KEY_PATH:-$HOME/.ssh/terraform_proxmox}"
-PROXMOX_HOST="$(python3 ci/extract_proxmox_host.py)"
+PROXMOX_HOST="$(python3 CI/extract_proxmox_host.py)"
 CONTROL_PLANE_IP="$(python3 - <<PY
 import json
 with open('${OUTPUTS_FILE}', 'r', encoding='utf-8') as f:
