@@ -8,7 +8,7 @@ vm_count       = 3
 vm_id_start    = 100
 vm_name_prefix = "debian"
 vm_cores       = 2
-vm_memory      = 2048
+vm_memory      = 4096
 vm_disk_gb     = 20
 
 # ── Réseau ─────────────────────────────────────────────────
