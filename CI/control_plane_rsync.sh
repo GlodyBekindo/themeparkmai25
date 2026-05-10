@@ -11,12 +11,15 @@ LOCAL_PATH="$2"
 REMOTE_PATH="$3"
 
 KEY_PATH="${THEMEPARK_SSH_KEY_PATH:-$HOME/.ssh/terraform_proxmox}"
-PROXMOX_HOST="$(python3 ci/extract_proxmox_host.py)"
-CONTROL_PLANE_IP="$(python3 - <<PY
+PROXMOX_HOST="$(python3 CI/extract_proxmox_host.py)"
+CONTROL_PLANE_IP="$(python3 - "$OUTPUTS_FILE" <<'PY'
 import json
-with open('${OUTPUTS_FILE}', 'r', encoding='utf-8') as f:
+import sys
+
+with open(sys.argv[1], "r", encoding="utf-8") as f:
     data = json.load(f)
-print(data['vm_ips']['value'][0])
+
+print(data["vm_ips"]["value"][0])
 PY
 )"
 
