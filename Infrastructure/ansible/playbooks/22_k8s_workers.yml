@@ -1,0 +1,42 @@
+---
+- name: Generate kubeadm join command
+  hosts: kube_control_plane
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Generate join command
+      ansible.builtin.command: kubeadm token create --print-join-command
+      register: join_command
+      changed_when: false
+
+    - name: Store join command
+      ansible.builtin.set_fact:
+        kubeadm_join_command: "{{ join_command.stdout }}"
+
+- name: Join Kubernetes workers
+  hosts: kube_workers
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Check if node already joined
+      ansible.builtin.stat:
+        path: /etc/kubernetes/kubelet.conf
+      register: kubelet_conf
+
+    - name: Join worker to cluster
+      ansible.builtin.command: "{{ hostvars[groups['kube_control_plane'][0]].kubeadm_join_command }}"
+      when: not kubelet_conf.stat.exists
+
+- name: Wait for all Kubernetes nodes
+  hosts: kube_control_plane
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Wait for all nodes to become Ready
+      ansible.builtin.command: kubectl wait --for=condition=Ready node --all --timeout=600s
+      environment:
+        KUBECONFIG: /etc/kubernetes/admin.conf
+      changed_when: false
