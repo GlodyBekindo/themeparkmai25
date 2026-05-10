@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+import os
+import sys
+from urllib.parse import urlparse
+
+endpoint = os.environ.get("TF_VAR_proxmox_endpoint", "")
+if not endpoint:
+    print("TF_VAR_proxmox_endpoint is missing", file=sys.stderr)
+    sys.exit(1)
+
+host = urlparse(endpoint).hostname
+if not host:
+    print(f"Unable to parse Proxmox host from endpoint: {endpoint}", file=sys.stderr)
+    sys.exit(1)
+
+print(host)
