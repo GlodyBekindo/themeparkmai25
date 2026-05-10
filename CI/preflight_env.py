@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""CI preflight checks for the Theme Park Proxmox/Kubernetes pipeline."""
+"""CI preflight checks for the Theme Park Proxmox/Kubernetes pipeline.
+
+Hard failures are limited to values that make the pipeline impossible.
+Sizing recommendations are warnings by default because the active GitLab
+variables are the source of truth for this infrastructure.
+
+Set THEMEPARK_STRICT_PREFLIGHT=true to make sizing recommendations blocking.
+"""
 import os
 import sys
 
@@ -27,12 +34,14 @@ required = [
 
 missing = [name for name in required if not os.environ.get(name)]
 if missing:
-    print("Missing required GitLab CI/CD variables:", file=sys.stderr)
+    print("Preflight failed: missing required GitLab CI/CD variables:", file=sys.stderr)
     for name in missing:
         print(f"- {name}", file=sys.stderr)
     sys.exit(1)
 
-errors = []
+errors: list[str] = []
+warnings: list[str] = []
+
 
 def as_int(name: str) -> int:
     value = os.environ.get(name, "")
@@ -42,6 +51,7 @@ def as_int(name: str) -> int:
         errors.append(f"{name} must be an integer, got {value!r}")
         return 0
 
+
 vm_count = as_int("TF_VAR_vm_count")
 vm_memory = as_int("TF_VAR_vm_memory")
 vm_cores = as_int("TF_VAR_vm_cores")
@@ -49,12 +59,34 @@ vm_disk_gb = as_int("TF_VAR_vm_disk_gb")
 
 if vm_count < 3:
     errors.append("TF_VAR_vm_count must be >= 3 for 1 control-plane + at least 2 worker nodes")
-if vm_memory < 4096:
-    errors.append("TF_VAR_vm_memory should be >= 4096 MiB per VM for Kubernetes + Online Boutique")
+
 if vm_cores < 2:
-    errors.append("TF_VAR_vm_cores should be >= 2 per VM")
+    warnings.append("TF_VAR_vm_cores is below the recommended value: expected >= 2 per VM")
+
+if vm_memory < 4096:
+    warnings.append(
+        "TF_VAR_vm_memory is below the recommended value: expected >= 4096 MiB per VM for Kubernetes + Online Boutique"
+    )
+
 if vm_disk_gb < 30:
-    errors.append("TF_VAR_vm_disk_gb should be >= 30 GiB per VM")
+    warnings.append("TF_VAR_vm_disk_gb is below the recommended value: expected >= 30 GiB per VM")
+
+strict = os.environ.get("THEMEPARK_STRICT_PREFLIGHT", "").lower() in {
+    "1",
+    "true",
+    "yes",
+    "y",
+}
+
+if strict and warnings:
+    errors.extend(warnings)
+    warnings = []
+
+if warnings:
+    print("Preflight warnings:", file=sys.stderr)
+    for warning in warnings:
+        print(f"- {warning}", file=sys.stderr)
+    print("Pipeline continues because THEMEPARK_STRICT_PREFLIGHT is not enabled.", file=sys.stderr)
 
 if errors:
     print("Preflight failed:", file=sys.stderr)
@@ -62,4 +94,4 @@ if errors:
         print(f"- {error}", file=sys.stderr)
     sys.exit(1)
 
-print("Preflight OK: required variables are present and sizing is acceptable.")
+print("Preflight OK: required variables are present and blocking checks passed.")
