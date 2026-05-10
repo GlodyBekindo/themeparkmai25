@@ -16,6 +16,6 @@ provider "proxmox" {
   ssh {
     agent       = false
     username    = "root"
-    private_key = file("~/.ssh/terraform_proxmox")
+    private_key = file(pathexpand("~/.ssh/terraform_proxmox"))
   }
 }
