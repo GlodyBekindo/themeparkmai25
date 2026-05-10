@@ -1,0 +1,34 @@
+---
+- name: Install optional monitoring stack
+  hosts: kube_control_plane
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Add prometheus-community Helm repo
+      ansible.builtin.command: helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+      environment:
+        KUBECONFIG: /etc/kubernetes/admin.conf
+      failed_when: false
+      changed_when: false
+
+    - name: Update Helm repositories
+      ansible.builtin.command: helm repo update
+      environment:
+        KUBECONFIG: /etc/kubernetes/admin.conf
+      changed_when: false
+
+    - name: Install or upgrade kube-prometheus-stack with conservative resources
+      ansible.builtin.command: >
+        helm upgrade --install monitoring prometheus-community/kube-prometheus-stack
+        --namespace monitoring
+        --create-namespace
+        --set grafana.service.type=ClusterIP
+        --set prometheus.prometheusSpec.retention=2d
+        --set prometheus.prometheusSpec.resources.requests.memory=512Mi
+        --set prometheus.prometheusSpec.resources.limits.memory=1Gi
+        --wait
+        --timeout 15m
+      environment:
+        KUBECONFIG: /etc/kubernetes/admin.conf
+      changed_when: false
