@@ -4,6 +4,10 @@
   become: true
   gather_facts: true
 
+  vars:
+    calico_version: "v3.32.0"
+    calico_manifest_url: "https://raw.githubusercontent.com/projectcalico/calico/{{ calico_version }}/manifests/calico.yaml"
+
   tasks:
     - name: Ensure kubelet is enabled and started
       ansible.builtin.systemd:
@@ -16,12 +20,28 @@
         path: /etc/kubernetes/admin.conf
       register: kubeadm_conf
 
+    - name: Reset previous partial Kubernetes control-plane state
+      ansible.builtin.shell: |
+        kubeadm reset -f || true
+        rm -rf /etc/kubernetes
+        rm -rf /var/lib/etcd
+        rm -rf /var/lib/cni
+        rm -rf /etc/cni/net.d
+        ip link delete cni0 2>/dev/null || true
+        ip link delete tunl0 2>/dev/null || true
+        ip link delete vxlan.calico 2>/dev/null || true
+        systemctl restart containerd
+        systemctl restart kubelet || true
+      when: kubeadm_conf.stat.exists
+      changed_when: true
+
     - name: Initialize kubeadm control plane
       ansible.builtin.command: >
         kubeadm init
         --apiserver-advertise-address={{ control_plane_ip }}
         --pod-network-cidr={{ pod_network_cidr }}
-      when: not kubeadm_conf.stat.exists
+      register: kubeadm_init_result
+      changed_when: true
 
     - name: Create kube config directory for root
       ansible.builtin.file:
@@ -53,12 +73,19 @@
         group: "{{ ansible_user }}"
         mode: "0600"
 
+    - name: Wait for Kubernetes API server TCP port
+      ansible.builtin.wait_for:
+        host: "{{ control_plane_ip }}"
+        port: 6443
+        timeout: 300
+        delay: 10
+
     - name: Wait for Kubernetes API server to answer /readyz
       ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get --raw=/readyz
       register: kube_api_ready
-      retries: 60
+      retries: 90
       delay: 5
-      until: kube_api_ready.rc == 0
+      until: kube_api_ready.rc == 0 and 'ok' in kube_api_ready.stdout
       changed_when: false
 
     - name: Display Kubernetes API readiness result
@@ -67,18 +94,41 @@
 
     - name: Apply Calico CNI with retries
       ansible.builtin.command: >
-        kubectl --kubeconfig=/etc/kubernetes/admin.conf apply -f
-        https://raw.githubusercontent.com/projectcalico/calico/v3.30.0/manifests/calico.yaml
+        kubectl --kubeconfig=/etc/kubernetes/admin.conf apply -f {{ calico_manifest_url }}
       register: calico_apply
-      retries: 10
+      retries: 12
       delay: 20
       until: calico_apply.rc == 0
       changed_when: "'created' in calico_apply.stdout or 'configured' in calico_apply.stdout or 'unchanged' in calico_apply.stdout"
 
+    - name: Wait for Kubernetes API after Calico apply
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get --raw=/readyz
+      register: kube_api_ready_after_calico
+      retries: 90
+      delay: 5
+      until: kube_api_ready_after_calico.rc == 0 and 'ok' in kube_api_ready_after_calico.stdout
+      changed_when: false
+
+    - name: Wait for Calico daemonset to exist
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get daemonset calico-node -n kube-system
+      register: calico_ds_exists
+      retries: 30
+      delay: 10
+      until: calico_ds_exists.rc == 0
+      changed_when: false
+
     - name: Wait for Calico daemonset rollout
-      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf rollout status daemonset/calico-node -n kube-system --timeout=600s
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf rollout status daemonset/calico-node -n kube-system --timeout=900s
+      register: calico_rollout
+      retries: 3
+      delay: 30
+      until: calico_rollout.rc == 0
       changed_when: false
 
     - name: Wait for control-plane node to become Ready
-      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf wait --for=condition=Ready node --all --timeout=600s
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf wait --for=condition=Ready node --all --timeout=900s
+      changed_when: false
+
+    - name: Show kube-system pods
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get pods -n kube-system -o wide
       changed_when: false
