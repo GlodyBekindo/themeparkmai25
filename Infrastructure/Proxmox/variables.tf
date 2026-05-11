@@ -34,17 +34,61 @@ variable "vm_name_prefix" {
   type        = string
   default     = "debian"
 }
+
 variable "vm_cores" {
-  type    = number
-  default = 2
+  description = "Variable legacy conservée pour compatibilité"
+  type        = number
+  default     = 2
 }
+
 variable "vm_memory" {
-  type    = number
-  default = 4096
+  description = "Variable legacy conservée pour compatibilité"
+  type        = number
+  default     = 4096
 }
+
 variable "vm_disk_gb" {
-  type    = number
-  default = 20
+  description = "Variable legacy conservée pour compatibilité"
+  type        = number
+  default     = 20
+}
+
+# ── Sizing Kubernetes conforme au cahier des charges ─────────
+
+variable "master_cores" {
+  description = "CPU du noeud master/control-plane Kubernetes"
+  type        = number
+  default     = 2
+}
+
+variable "master_memory" {
+  description = "RAM du noeud master/control-plane Kubernetes en MiB"
+  type        = number
+  default     = 4096
+}
+
+variable "master_disk_gb" {
+  description = "Disque du noeud master/control-plane Kubernetes en Go"
+  type        = number
+  default     = 100
+}
+
+variable "worker_cores" {
+  description = "CPU des noeuds workers Kubernetes"
+  type        = number
+  default     = 4
+}
+
+variable "worker_memory" {
+  description = "RAM des noeuds workers Kubernetes en MiB"
+  type        = number
+  default     = 8192
+}
+
+variable "worker_disk_gb" {
+  description = "Disque des noeuds workers Kubernetes en Go"
+  type        = number
+  default     = 300
 }
 
 # ── Réseau ─────────────────────────────────────────────────
