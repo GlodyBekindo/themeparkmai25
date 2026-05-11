@@ -285,6 +285,7 @@ app:build-images:
   script:
     - |
       set -e
+
       SERVICES="
       emailservice:src/emailservice:Dockerfile
       productcatalogservice:src/productcatalogservice:Dockerfile
@@ -304,11 +305,20 @@ app:build-images:
         REST="${item#*:}"
         SERVICE_CONTEXT="${REST%%:*}"
         DOCKERFILE_NAME="${REST##*:}"
+
         echo "Building ${SERVICE_NAME} from ${APP_ROOT}/${SERVICE_CONTEXT}"
+
         /kaniko/executor \
           --context "${CI_PROJECT_DIR}/${APP_ROOT}/${SERVICE_CONTEXT}" \
           --dockerfile "${CI_PROJECT_DIR}/${APP_ROOT}/${SERVICE_CONTEXT}/${DOCKERFILE_NAME}" \
           --destination "${CI_REGISTRY_IMAGE}/${SERVICE_NAME}:${CI_COMMIT_SHORT_SHA}" \
+          --build-arg "TARGETOS=linux" \
+          --build-arg "TARGETARCH=amd64" \
+          --build-arg "TARGETPLATFORM=linux/amd64" \
+          --build-arg "BUILDOS=linux" \
+          --build-arg "BUILDARCH=amd64" \
+          --build-arg "BUILDPLATFORM=linux/amd64" \
+          --build-arg "SKAFFOLD_GO_GCFLAGS=" \
           --cache=true \
           --snapshot-mode=redo
       done
