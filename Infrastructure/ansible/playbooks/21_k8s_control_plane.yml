@@ -5,6 +5,12 @@
   gather_facts: true
 
   tasks:
+    - name: Ensure kubelet is enabled and started
+      ansible.builtin.systemd:
+        name: kubelet
+        state: started
+        enabled: true
+
     - name: Check if cluster is already initialized
       ansible.builtin.stat:
         path: /etc/kubernetes/admin.conf
@@ -47,16 +53,32 @@
         group: "{{ ansible_user }}"
         mode: "0600"
 
-    - name: Install Calico CNI
+    - name: Wait for Kubernetes API server to answer /readyz
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get --raw=/readyz
+      register: kube_api_ready
+      retries: 60
+      delay: 5
+      until: kube_api_ready.rc == 0
+      changed_when: false
+
+    - name: Display Kubernetes API readiness result
+      ansible.builtin.debug:
+        var: kube_api_ready.stdout_lines
+
+    - name: Apply Calico CNI with retries
       ansible.builtin.command: >
-        kubectl apply -f
+        kubectl --kubeconfig=/etc/kubernetes/admin.conf apply -f
         https://raw.githubusercontent.com/projectcalico/calico/v3.30.0/manifests/calico.yaml
-      environment:
-        KUBECONFIG: /etc/kubernetes/admin.conf
+      register: calico_apply
+      retries: 10
+      delay: 20
+      until: calico_apply.rc == 0
+      changed_when: "'created' in calico_apply.stdout or 'configured' in calico_apply.stdout or 'unchanged' in calico_apply.stdout"
+
+    - name: Wait for Calico daemonset rollout
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf rollout status daemonset/calico-node -n kube-system --timeout=600s
       changed_when: false
 
     - name: Wait for control-plane node to become Ready
-      ansible.builtin.command: kubectl wait --for=condition=Ready node --all --timeout=300s
-      environment:
-        KUBECONFIG: /etc/kubernetes/admin.conf
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf wait --for=condition=Ready node --all --timeout=600s
       changed_when: false
