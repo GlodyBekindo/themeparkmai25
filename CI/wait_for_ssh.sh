@@ -16,48 +16,65 @@ if [ "${#IPS[@]}" -eq 0 ]; then
   exit 1
 fi
 
+SSH_CONFIG="$(mktemp)"
+trap 'rm -f "$SSH_CONFIG"' EXIT
+
+cat > "$SSH_CONFIG" <<EOF
+Host themepark-bastion
+  HostName ${PROXMOX_HOST}
+  User root
+  IdentityFile ${KEY_PATH}
+  IdentitiesOnly yes
+  StrictHostKeyChecking no
+  UserKnownHostsFile /dev/null
+  ConnectTimeout 10
+
+Host 192.168.100.*
+  User ${SSH_USER}
+  IdentityFile ${KEY_PATH}
+  IdentitiesOnly yes
+  ProxyJump themepark-bastion
+  StrictHostKeyChecking no
+  UserKnownHostsFile /dev/null
+  ConnectTimeout 10
+EOF
+
 echo "Testing Proxmox bastion SSH first: root@${PROXMOX_HOST}"
 
-ssh -i "$KEY_PATH" \
-  -o StrictHostKeyChecking=no \
-  -o UserKnownHostsFile=/dev/null \
-  -o ConnectTimeout=10 \
-  "root@${PROXMOX_HOST}" \
-  "hostname && qm list" || {
-    echo "ERROR: GitLab Runner cannot SSH into Proxmox bastion root@${PROXMOX_HOST}" >&2
-    exit 1
-  }
+ssh -F "$SSH_CONFIG" themepark-bastion "hostname && qm list" || {
+  echo "ERROR: GitLab Runner cannot SSH into Proxmox bastion root@${PROXMOX_HOST}" >&2
+  exit 1
+}
 
 echo "Proxmox bastion SSH is reachable."
 
 print_proxmox_vm_diagnostics() {
   echo "========== PROXMOX VM DIAGNOSTICS =========="
-  ssh -i "$KEY_PATH" \
-    -o StrictHostKeyChecking=no \
-    -o UserKnownHostsFile=/dev/null \
-    -o ConnectTimeout=10 \
-    "root@${PROXMOX_HOST}" "
-      set +e
-      echo '--- Proxmox hostname ---'
-      hostname
 
-      echo '--- Proxmox VM list ---'
-      qm list
+  ssh -F "$SSH_CONFIG" themepark-bastion "
+    set +e
 
-      echo '--- Network vmbr1 ---'
-      ip addr show vmbr1 || true
-      ip route || true
+    echo '--- Proxmox hostname ---'
+    hostname
 
-      echo '--- VM details ---'
-      for id in \$(seq ${VM_ID_START} \$(( ${VM_ID_START} + ${VM_COUNT} - 1 ))); do
-        echo
-        echo \"### VM \$id ###\"
-        qm status \$id || true
-        qm config \$id | egrep 'name:|cores:|memory:|scsi0:|net0:|ipconfig0:|ciuser:|sshkeys:' || true
-        echo '--- guest agent network, if available ---'
-        qm guest cmd \$id network-get-interfaces || true
-      done
-    " || true
+    echo '--- Proxmox VM list ---'
+    qm list
+
+    echo '--- Network vmbr1 ---'
+    ip addr show vmbr1 || true
+    ip route || true
+
+    echo '--- VM details ---'
+    for id in \$(seq ${VM_ID_START} \$(( ${VM_ID_START} + ${VM_COUNT} - 1 ))); do
+      echo
+      echo \"### VM \$id ###\"
+      qm status \$id || true
+      qm config \$id | egrep 'name:|cores:|memory:|scsi0:|net0:|ipconfig0:|ciuser:|sshkeys:' || true
+      echo '--- guest agent network, if available ---'
+      qm guest cmd \$id network-get-interfaces || true
+    done
+  " || true
+
   echo "============================================"
 }
 
@@ -66,14 +83,9 @@ for ip in "${IPS[@]}"; do
   start_ts="$(date +%s)"
   last_error_file="$(mktemp)"
 
-  until ssh -i "$KEY_PATH" \
-    -o ProxyJump="root@${PROXMOX_HOST}" \
-    -o StrictHostKeyChecking=no \
-    -o UserKnownHostsFile=/dev/null \
-    -o ConnectTimeout=10 \
-    "${SSH_USER}@${ip}" "echo ready" >"$last_error_file" 2>&1; do
-
+  until ssh -F "$SSH_CONFIG" "$ip" "echo ready" >"$last_error_file" 2>&1; do
     now_ts="$(date +%s)"
+
     if [ $((now_ts - start_ts)) -gt "$TIMEOUT_SECONDS" ]; then
       echo "ERROR: Timeout waiting for SSH on ${SSH_USER}@${ip}" >&2
       echo
@@ -87,5 +99,6 @@ for ip in "${IPS[@]}"; do
     sleep 10
   done
 
+  rm -f "$last_error_file"
   echo "SSH ready on ${ip}"
 done
