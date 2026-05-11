@@ -7,6 +7,8 @@
   vars:
     calico_version: "v3.32.0"
     calico_manifest_url: "https://raw.githubusercontent.com/projectcalico/calico/{{ calico_version }}/manifests/calico.yaml"
+    bootstrap_kubeconfig: "/etc/kubernetes/super-admin.conf"
+    admin_kubeconfig: "/etc/kubernetes/admin.conf"
 
   tasks:
     - name: Ensure kubelet is enabled and started
@@ -17,7 +19,7 @@
 
     - name: Check if cluster is already initialized
       ansible.builtin.stat:
-        path: /etc/kubernetes/admin.conf
+        path: "{{ admin_kubeconfig }}"
       register: kubeadm_conf
 
     - name: Reset previous partial Kubernetes control-plane state
@@ -43,6 +45,16 @@
       register: kubeadm_init_result
       changed_when: true
 
+    - name: Verify super-admin kubeconfig exists
+      ansible.builtin.stat:
+        path: "{{ bootstrap_kubeconfig }}"
+      register: super_admin_conf
+
+    - name: Fail if super-admin kubeconfig is missing
+      ansible.builtin.fail:
+        msg: "{{ bootstrap_kubeconfig }} is missing after kubeadm init"
+      when: not super_admin_conf.stat.exists
+
     - name: Create kube config directory for root
       ansible.builtin.file:
         path: /root/.kube
@@ -51,7 +63,7 @@
 
     - name: Copy admin kubeconfig for root
       ansible.builtin.copy:
-        src: /etc/kubernetes/admin.conf
+        src: "{{ admin_kubeconfig }}"
         dest: /root/.kube/config
         remote_src: true
         mode: "0600"
@@ -66,7 +78,7 @@
 
     - name: Copy admin kubeconfig for SSH user
       ansible.builtin.copy:
-        src: /etc/kubernetes/admin.conf
+        src: "{{ admin_kubeconfig }}"
         dest: "/home/{{ ansible_user }}/.kube/config"
         remote_src: true
         owner: "{{ ansible_user }}"
@@ -81,7 +93,7 @@
         delay: 10
 
     - name: Wait for Kubernetes API server to answer /readyz
-      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get --raw=/readyz
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get --raw=/readyz
       register: kube_api_ready
       retries: 90
       delay: 5
@@ -92,9 +104,18 @@
       ansible.builtin.debug:
         var: kube_api_ready.stdout_lines
 
+    - name: Grant cluster-admin role to kubernetes-admin user
+      ansible.builtin.shell: |
+        kubectl --kubeconfig={{ bootstrap_kubeconfig }} create clusterrolebinding kubernetes-admin-cluster-admin \
+          --clusterrole=cluster-admin \
+          --user=kubernetes-admin \
+          --dry-run=client -o yaml \
+        | kubectl --kubeconfig={{ bootstrap_kubeconfig }} apply -f -
+      changed_when: false
+
     - name: Apply Calico CNI with retries
       ansible.builtin.command: >
-        kubectl --kubeconfig=/etc/kubernetes/admin.conf apply -f {{ calico_manifest_url }}
+        kubectl --kubeconfig={{ bootstrap_kubeconfig }} apply -f {{ calico_manifest_url }}
       register: calico_apply
       retries: 12
       delay: 20
@@ -102,7 +123,7 @@
       changed_when: "'created' in calico_apply.stdout or 'configured' in calico_apply.stdout or 'unchanged' in calico_apply.stdout"
 
     - name: Wait for Kubernetes API after Calico apply
-      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get --raw=/readyz
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get --raw=/readyz
       register: kube_api_ready_after_calico
       retries: 90
       delay: 5
@@ -110,15 +131,15 @@
       changed_when: false
 
     - name: Wait for Calico daemonset to exist
-      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get daemonset calico-node -n kube-system
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get daemonset calico-node -n kube-system
       register: calico_ds_exists
       retries: 30
       delay: 10
       until: calico_ds_exists.rc == 0
       changed_when: false
 
-    - name: Wait for Calico daemonset rollout
-      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf rollout status daemonset/calico-node -n kube-system --timeout=900s
+    - name: Wait for Calico daemonset rollout on control-plane
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} rollout status daemonset/calico-node -n kube-system --timeout=900s
       register: calico_rollout
       retries: 3
       delay: 30
@@ -126,9 +147,9 @@
       changed_when: false
 
     - name: Wait for control-plane node to become Ready
-      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf wait --for=condition=Ready node --all --timeout=900s
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} wait --for=condition=Ready node --all --timeout=900s
       changed_when: false
 
     - name: Show kube-system pods
-      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get pods -n kube-system -o wide
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get pods -n kube-system -o wide
       changed_when: false
