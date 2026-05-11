@@ -48,7 +48,7 @@
         state: started
         enabled: true
 
-- name: Wait for Kubernetes nodes after worker join
+- name: Wait for Kubernetes core health after worker join
   hosts: kube_control_plane
   become: true
   gather_facts: false
@@ -66,39 +66,29 @@
       changed_when: false
 
     - name: Wait for Calico daemonset rollout on all nodes
-      block:
-        - name: Wait for Calico daemonset rollout on all nodes
-          ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} rollout status daemonset/calico-node -n kube-system --timeout=1200s
-          changed_when: false
-
-      rescue:
-        - name: Show nodes after Calico rollout failure
-          ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get nodes -o wide
-          changed_when: false
-          failed_when: false
-
-        - name: Show kube-system pods after Calico rollout failure
-          ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get pods -n kube-system -o wide
-          changed_when: false
-          failed_when: false
-
-        - name: Describe Calico daemonset after rollout failure
-          ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} describe daemonset calico-node -n kube-system
-          changed_when: false
-          failed_when: false
-
-        - name: Show recent kube-system events after Calico rollout failure
-          ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get events -n kube-system --sort-by=.lastTimestamp
-          changed_when: false
-          failed_when: false
-
-        - name: Fail after Calico diagnostic
-          ansible.builtin.fail:
-            msg: "Calico daemonset did not finish rolling out. Diagnostics were printed above."
-
-    - name: Show kube-system pods after all nodes are Ready
-      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get pods -n kube-system -o wide
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} rollout status daemonset/calico-node -n kube-system --timeout=1200s
       changed_when: false
+
+    - name: Wait for kube-proxy pods to become Ready
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} wait --for=condition=Ready pod -n kube-system -l k8s-app=kube-proxy --timeout=1200s
+      changed_when: false
+
+    - name: Wait for CoreDNS pods to become Ready
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} wait --for=condition=Ready pod -n kube-system -l k8s-app=kube-dns --timeout=1200s
+      changed_when: false
+
+    - name: Wait for calico-kube-controllers to become Ready
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} wait --for=condition=Ready pod -n kube-system -l k8s-app=calico-kube-controllers --timeout=1200s
+      changed_when: false
+
+    - name: Show kube-system pods after core health checks
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get pods -n kube-system -o wide
+      register: kube_system_after_core_health
+      changed_when: false
+
+    - name: Print kube-system pods after core health checks
+      ansible.builtin.debug:
+        var: kube_system_after_core_health.stdout_lines
 
     - name: Show final nodes status
       ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get nodes -o wide
