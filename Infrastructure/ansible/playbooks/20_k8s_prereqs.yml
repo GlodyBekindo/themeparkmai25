@@ -50,6 +50,7 @@
           - containerd
           - curl
           - gpg
+          - jq
         state: present
         update_cache: true
 
@@ -110,9 +111,10 @@
       ansible.builtin.command: apt-mark hold kubelet kubeadm kubectl
       changed_when: false
 
-    - name: Enable kubelet
+    - name: Ensure kubelet is enabled and started
       ansible.builtin.systemd:
         name: kubelet
+        state: started
         enabled: true
 
   handlers:
