@@ -14,21 +14,16 @@ else
   rm -rf "${APP_DIR}/.git"
 fi
 
-echo "Patching upstream Dockerfiles for CI-compatible distroless base images..."
+echo "Patching upstream Dockerfiles for CI-compatible runtime images..."
 
 python3 - <<'PY'
 from pathlib import Path
+import re
 
 app_dir = Path("Application/online-boutique")
 
 if not app_dir.exists():
-    raise SystemExit("Application/online-boutique does not exist after source preparation")
-
-replacements = {
-    "gcr.io/distroless/static:latest": "gcr.io/distroless/static-debian12:nonroot",
-    "gcr.io/distroless/static:nonroot": "gcr.io/distroless/static-debian12:nonroot",
-    "gcr.io/distroless/static": "gcr.io/distroless/static-debian12:nonroot",
-}
+    raise SystemExit("ERROR: Application/online-boutique does not exist after source preparation")
 
 patched_files = []
 
@@ -36,8 +31,30 @@ for dockerfile in app_dir.rglob("Dockerfile"):
     text = dockerfile.read_text(encoding="utf-8")
     original = text
 
-    for old, new in replacements.items():
-        text = text.replace(old, new)
+    # GitLab/Kaniko runner currently cannot authenticate against gcr.io.
+    # For Go static services, replace distroless/static runtime with scratch.
+    text = re.sub(
+        r"FROM\s+gcr\.io/distroless/static[^\s]*",
+        "FROM scratch",
+        text,
+    )
+
+    # If upstream used the named distroless user, scratch has no /etc/passwd.
+    # Numeric UID/GID is valid and avoids runtime user lookup failures.
+    text = re.sub(
+        r"(?m)^USER\s+nonroot\s*$",
+        "USER 65532:65532",
+        text,
+    )
+
+    # Defensive patch: if a Go build command exists and CGO is not explicitly disabled,
+    # force static-friendly compilation.
+    if "FROM scratch" in text and "CGO_ENABLED=0" not in text:
+        text = re.sub(
+            r"RUN\s+go\s+build\s+",
+            "RUN CGO_ENABLED=0 GOOS=linux go build ",
+            text,
+        )
 
     if text != original:
         dockerfile.write_text(text, encoding="utf-8")
@@ -48,23 +65,23 @@ if patched_files:
     for path in patched_files:
         print(f"- {path}")
 else:
-    print("No distroless/static references found to patch.")
+    print("No Dockerfile required runtime patching.")
 
 remaining = []
 
 for dockerfile in app_dir.rglob("Dockerfile"):
     text = dockerfile.read_text(encoding="utf-8")
-    if "gcr.io/distroless/static" in text and "gcr.io/distroless/static-debian12:nonroot" not in text:
+    if "gcr.io/distroless/static" in text:
         remaining.append(str(dockerfile))
 
 if remaining:
-    print("ERROR: unsupported distroless/static references remain:")
+    print("ERROR: gcr.io/distroless/static references remain:")
     for path in remaining:
         print(f"- {path}")
     raise SystemExit(1)
 
-print("Dockerfile patching completed.")
+print("Dockerfile runtime patching completed.")
 PY
 
-echo "Final distroless references:"
-grep -R "gcr.io/distroless" -n "${APP_DIR}/src" || true
+echo "Final runtime base references:"
+grep -R "FROM scratch\|gcr.io/distroless\|USER 65532" -n "${APP_DIR}/src" || true
