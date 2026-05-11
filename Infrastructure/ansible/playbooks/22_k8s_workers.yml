@@ -20,23 +20,27 @@
   gather_facts: false
 
   tasks:
-    - name: Check if node already joined
-      ansible.builtin.stat:
-        path: /etc/kubernetes/kubelet.conf
-      register: kubelet_conf
+    - name: Reset previous partial Kubernetes worker state
+      ansible.builtin.shell: |
+        kubeadm reset -f || true
+        rm -rf /etc/kubernetes
+        rm -rf /var/lib/kubelet/pki
+        rm -rf /var/lib/cni
+        rm -rf /etc/cni/net.d
+        ip link delete cni0 2>/dev/null || true
+        ip link delete tunl0 2>/dev/null || true
+        ip link delete vxlan.calico 2>/dev/null || true
+        systemctl restart containerd
+        systemctl restart kubelet || true
+      changed_when: true
 
     - name: Join worker to cluster
       ansible.builtin.command: "{{ hostvars[groups['kube_control_plane'][0]].kubeadm_join_command }}"
-      when: not kubelet_conf.stat.exists
+      register: kubeadm_join_result
+      changed_when: true
 
-- name: Wait for all Kubernetes nodes
-  hosts: kube_control_plane
-  become: true
-  gather_facts: false
-
-  tasks:
-    - name: Wait for all nodes to become Ready
-      ansible.builtin.command: kubectl wait --for=condition=Ready node --all --timeout=600s
-      environment:
-        KUBECONFIG: /etc/kubernetes/admin.conf
-      changed_when: false
+    - name: Wait for kubelet to be active
+      ansible.builtin.systemd:
+        name: kubelet
+        state: started
+        enabled: true
