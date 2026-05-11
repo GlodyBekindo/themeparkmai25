@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Generate Ansible inventory from Terraform JSON outputs.
-The inventory uses the Proxmox node as SSH bastion because Kubernetes VM IPs are usually private on vmbr1.
+
+The inventory uses the Proxmox node as SSH bastion because Kubernetes VM IPs
+are private on vmbr1.
 """
+
 import json
 import os
 import sys
@@ -9,7 +12,10 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 if len(sys.argv) != 3:
-    print("Usage: generate_k8s_inventory.py <terraform-outputs.json> <inventory-output.ini>", file=sys.stderr)
+    print(
+        "Usage: generate_k8s_inventory.py <terraform-outputs.json> <inventory-output.ini>",
+        file=sys.stderr,
+    )
     sys.exit(1)
 
 outputs_path = Path(sys.argv[1])
@@ -34,44 +40,67 @@ if len(vm_ips) < 3:
 
 endpoint = os.environ.get("TF_VAR_proxmox_endpoint", "").strip()
 proxmox_host = urlparse(endpoint).hostname
+
 if not proxmox_host:
     print("Unable to extract Proxmox host from TF_VAR_proxmox_endpoint", file=sys.stderr)
     sys.exit(1)
 
 ssh_user = os.environ.get("TF_VAR_ssh_user")
+
 if not ssh_user:
     print("TF_VAR_ssh_user is missing", file=sys.stderr)
     sys.exit(1)
 
-private_key = os.environ.get("THEMEPARK_SSH_KEY_PATH", os.path.expanduser("~/.ssh/terraform_proxmox"))
+private_key = os.environ.get(
+    "THEMEPARK_SSH_KEY_PATH",
+    os.path.expanduser("~/.ssh/terraform_proxmox"),
+)
+
 vm_name_prefix = os.environ.get("TF_VAR_vm_name_prefix", "k8s")
 vm_ip_base = os.environ.get("TF_VAR_vm_ip_base", ".".join(vm_ips[0].split(".")[:3]))
-metallb_range = os.environ.get("THEMEPARK_METALLB_RANGE", f"{vm_ip_base}.240-{vm_ip_base}.250")
+metallb_range = os.environ.get(
+    "THEMEPARK_METALLB_RANGE",
+    f"{vm_ip_base}.240-{vm_ip_base}.250",
+)
 
 control_plane = vm_ips[0]
 workers = vm_ips[1:]
 
 inventory_path.parent.mkdir(parents=True, exist_ok=True)
 
+proxy_command = (
+    f"ssh -i {private_key} "
+    "-o IdentitiesOnly=yes "
+    "-o StrictHostKeyChecking=no "
+    "-o UserKnownHostsFile=/dev/null "
+    "-o ConnectTimeout=10 "
+    f"-W %h:%p root@{proxmox_host}"
+)
+
 common_args = (
-    f"-o ProxyJump=root@{proxmox_host} "
+    f'-o ProxyCommand="{proxy_command}" '
+    "-o IdentitiesOnly=yes "
     "-o StrictHostKeyChecking=no "
     "-o UserKnownHostsFile=/dev/null "
     "-o ConnectTimeout=10"
 )
 
 lines = []
+
 lines.append("[kube_control_plane]")
 lines.append(f"{vm_name_prefix}-01 ansible_host={control_plane}")
 lines.append("")
+
 lines.append("[kube_workers]")
 for index, ip in enumerate(workers, start=2):
     lines.append(f"{vm_name_prefix}-{index:02d} ansible_host={ip}")
 lines.append("")
+
 lines.append("[k8s:children]")
 lines.append("kube_control_plane")
 lines.append("kube_workers")
 lines.append("")
+
 lines.append("[k8s:vars]")
 lines.append(f"ansible_user={ssh_user}")
 lines.append(f"ansible_ssh_private_key_file={private_key}")
