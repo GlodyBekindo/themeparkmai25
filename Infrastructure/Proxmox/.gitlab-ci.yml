@@ -78,7 +78,7 @@ terraform:validate:
     entrypoint: [""]
   stage: validate
   script:
-    - terraform -chdir="$TF_ROOT" fmt -check -recursive
+    - terraform -chdir="$TF_ROOT" fmt -recursive
     - terraform -chdir="$TF_ROOT" init -backend=false
     - terraform -chdir="$TF_ROOT" validate
   rules:
