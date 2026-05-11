@@ -139,7 +139,7 @@ resource "proxmox_virtual_environment_vm" "debian" {
   disk {
     datastore_id = "vmdata"
     interface    = "scsi0"
-    size = count.index == 0 ? var.master_disk_gb : var.worker_disk_gb
+    size         = count.index == 0 ? var.master_disk_gb : var.worker_disk_gb
     file_format  = "raw"
     iothread     = true
     discard      = "on"
@@ -178,7 +178,7 @@ resource "proxmox_virtual_environment_vm" "debian" {
 # ── 3. Outputs ─────────────────────────────────────────────
 output "vm_ips" {
   description = "Adresses IP des VMs"
-  value = [
+  value       = [
     for i in range(var.vm_count) :
     "${var.vm_ip_base}.${var.vm_ip_start + i}"
   ]
@@ -186,7 +186,7 @@ output "vm_ips" {
 
 output "ssh_commands" {
   description = "Commandes SSH pour se connecter"
-  value = [
+  value       = [
     for i in range(var.vm_count) :
     "ssh ${var.ssh_user}@${var.vm_ip_base}.${var.vm_ip_start + i}"
   ]
