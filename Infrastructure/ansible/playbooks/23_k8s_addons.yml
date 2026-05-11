@@ -32,7 +32,7 @@
     - name: Wait for Kubernetes API before installing addons
       ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get --raw=/readyz
       register: kube_api_ready_for_addons
-      retries: 90
+      retries: 120
       delay: 5
       until: kube_api_ready_for_addons.rc == 0 and 'ok' in kube_api_ready_for_addons.stdout
       changed_when: false
@@ -41,18 +41,21 @@
       ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} wait --for=condition=Ready node --all --timeout=1200s
       changed_when: false
 
-    - name: Wait for Calico daemonset rollout before installing addons
+    - name: Wait for kube-proxy before installing addons
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} wait --for=condition=Ready pod -n kube-system -l k8s-app=kube-proxy --timeout=1200s
+      changed_when: false
+
+    - name: Wait for CoreDNS before installing addons
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} wait --for=condition=Ready pod -n kube-system -l k8s-app=kube-dns --timeout=1200s
+      changed_when: false
+
+    - name: Wait for Calico node before installing addons
       ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} rollout status daemonset/calico-node -n kube-system --timeout=1200s
       changed_when: false
 
-    - name: Show nodes before MetalLB install
-      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get nodes -o wide
-      register: nodes_before_metallb
+    - name: Wait for calico-kube-controllers before installing addons
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} wait --for=condition=Ready pod -n kube-system -l k8s-app=calico-kube-controllers --timeout=1200s
       changed_when: false
-
-    - name: Print nodes before MetalLB install
-      ansible.builtin.debug:
-        var: nodes_before_metallb.stdout_lines
 
     - name: Show kube-system pods before MetalLB install
       ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get pods -n kube-system -o wide
@@ -74,17 +77,9 @@
     - name: Wait for Kubernetes API after MetalLB apply
       ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get --raw=/readyz
       register: kube_api_ready_after_metallb
-      retries: 90
+      retries: 120
       delay: 5
       until: kube_api_ready_after_metallb.rc == 0 and 'ok' in kube_api_ready_after_metallb.stdout
-      changed_when: false
-
-    - name: Wait for MetalLB namespace to exist
-      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get namespace metallb-system
-      register: metallb_namespace
-      retries: 60
-      delay: 5
-      until: metallb_namespace.rc == 0
       changed_when: false
 
     - name: Wait for MetalLB controller deployment to exist
@@ -103,79 +98,18 @@
       until: metallb_speaker_exists.rc == 0
       changed_when: false
 
-    - name: Wait for MetalLB controller to become available with API retries
-      ansible.builtin.shell: |
-        set -eu
-
-        for i in $(seq 1 90); do
-          echo "MetalLB controller availability check attempt ${i}/90"
-
-          if ! kubectl --kubeconfig={{ bootstrap_kubeconfig }} get --raw=/readyz >/dev/null 2>&1; then
-            echo "Kubernetes API not ready yet. Waiting..."
-            sleep 10
-            continue
-          fi
-
-          kubectl --kubeconfig={{ bootstrap_kubeconfig }} get pods -n metallb-system -o wide || true
-          kubectl --kubeconfig={{ bootstrap_kubeconfig }} get deployment controller -n metallb-system -o wide || true
-
-          AVAILABLE="$(kubectl --kubeconfig={{ bootstrap_kubeconfig }} get deployment controller -n metallb-system -o jsonpath='{.status.availableReplicas}' 2>/dev/null || true)"
-          READY="$(kubectl --kubeconfig={{ bootstrap_kubeconfig }} get deployment controller -n metallb-system -o jsonpath='{.status.readyReplicas}' 2>/dev/null || true)"
-
-          echo "controller availableReplicas=${AVAILABLE:-0} readyReplicas=${READY:-0}"
-
-          if [ "${AVAILABLE:-0}" = "1" ] && [ "${READY:-0}" = "1" ]; then
-            echo "MetalLB controller is available."
-            exit 0
-          fi
-
-          sleep 10
-        done
-
-        echo "MetalLB controller did not become available in time."
-        exit 1
-      register: metallb_controller_poll
+    - name: Wait for MetalLB controller to become Ready
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} wait --for=condition=Ready pod -n metallb-system -l app=metallb,component=controller --timeout=1200s
       changed_when: false
 
-    - name: Wait for MetalLB speaker pods to become ready with API retries
-      ansible.builtin.shell: |
-        set -eu
-
-        for i in $(seq 1 90); do
-          echo "MetalLB speaker readiness check attempt ${i}/90"
-
-          if ! kubectl --kubeconfig={{ bootstrap_kubeconfig }} get --raw=/readyz >/dev/null 2>&1; then
-            echo "Kubernetes API not ready yet. Waiting..."
-            sleep 10
-            continue
-          fi
-
-          kubectl --kubeconfig={{ bootstrap_kubeconfig }} get daemonset speaker -n metallb-system -o wide || true
-          kubectl --kubeconfig={{ bootstrap_kubeconfig }} get pods -n metallb-system -o wide || true
-
-          DESIRED="$(kubectl --kubeconfig={{ bootstrap_kubeconfig }} get daemonset speaker -n metallb-system -o jsonpath='{.status.desiredNumberScheduled}' 2>/dev/null || true)"
-          READY="$(kubectl --kubeconfig={{ bootstrap_kubeconfig }} get daemonset speaker -n metallb-system -o jsonpath='{.status.numberReady}' 2>/dev/null || true)"
-
-          echo "speaker desired=${DESIRED:-0} ready=${READY:-0}"
-
-          if [ -n "${DESIRED:-}" ] && [ "${DESIRED:-0}" != "0" ] && [ "${READY:-0}" = "${DESIRED:-0}" ]; then
-            echo "MetalLB speaker daemonset is ready."
-            exit 0
-          fi
-
-          sleep 10
-        done
-
-        echo "MetalLB speaker did not become ready in time."
-        exit 1
-      register: metallb_speaker_poll
+    - name: Wait for MetalLB speakers to become Ready
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} wait --for=condition=Ready pod -n metallb-system -l app=metallb,component=speaker --timeout=1200s
       changed_when: false
 
     - name: Show MetalLB pods after readiness checks
       ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get pods -n metallb-system -o wide
       register: metallb_pods_after
       changed_when: false
-      failed_when: false
 
     - name: Print MetalLB pods after readiness checks
       ansible.builtin.debug:
@@ -207,14 +141,6 @@
       retries: 10
       delay: 10
       until: metallb_pool_apply.rc == 0
-      changed_when: false
-
-    - name: Wait for Kubernetes API before ingress-nginx install
-      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get --raw=/readyz
-      register: kube_api_ready_before_ingress
-      retries: 90
-      delay: 5
-      until: kube_api_ready_before_ingress.rc == 0 and 'ok' in kube_api_ready_before_ingress.stdout
       changed_when: false
 
     - name: Install or upgrade ingress-nginx
