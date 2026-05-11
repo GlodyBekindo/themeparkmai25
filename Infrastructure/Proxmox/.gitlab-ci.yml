@@ -444,3 +444,45 @@ monitoring:install:
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "web"'
+
+# ════════════════════════════════════════════════════════════
+# JOB TEMPORAIRE — Import des VMs existantes dans le state
+# ════════════════════════════════════════════════════════════
+# Ce job sert UNE SEULE FOIS pour importer les VMs créées
+# en dehors de Terraform dans le state Terraform actuel.
+#
+# Après l'import, ce job peut être SUPPRIMÉ du .gitlab-ci.yml
+# car il n'est plus nécessaire.
+#
+# DÉCLENCHEMENT : MANUEL uniquement (clic dans GitLab UI)
+# ════════════════════════════════════════════════════════════
+
+terraform:import:
+  extends: .default_terraform
+  stage: deploy_infra
+  environment:
+    name: production-infrastructure
+  needs:
+    - job: terraform:validate
+    - job: proxmox:prepare
+  script:
+    - echo "⚠️ Import des VMs existantes dans le state Terraform..."
+    - echo "📥 Import de debian-01 (VM 100)..."
+    - terraform -chdir="$TF_ROOT" import -lock-timeout=300s 'proxmox_virtual_environment_vm.debian[0]' "${TF_VAR_proxmox_node}/100" || echo "⚠️ debian-01 déjà importé ou erreur"
+    - echo "📥 Import de debian-02 (VM 101)..."
+    - terraform -chdir="$TF_ROOT" import -lock-timeout=300s 'proxmox_virtual_environment_vm.debian[1]' "${TF_VAR_proxmox_node}/101" || echo "⚠️ debian-02 déjà importé ou erreur"
+    - echo "📥 Import de debian-03 (VM 102)..."
+    - terraform -chdir="$TF_ROOT" import -lock-timeout=300s 'proxmox_virtual_environment_vm.debian[2]' "${TF_VAR_proxmox_node}/102" || echo "⚠️ debian-03 déjà importé ou erreur"
+    - echo "📥 Import des fichiers cloud-init..."
+    - terraform -chdir="$TF_ROOT" import -lock-timeout=300s 'proxmox_virtual_environment_file.cloud_init[0]' "${TF_VAR_proxmox_node}:snippets/ci-debian-01.yaml" || echo "⚠️ cloud-init[0] déjà importé"
+    - terraform -chdir="$TF_ROOT" import -lock-timeout=300s 'proxmox_virtual_environment_file.cloud_init[1]' "${TF_VAR_proxmox_node}:snippets/ci-debian-02.yaml" || echo "⚠️ cloud-init[1] déjà importé"
+    - terraform -chdir="$TF_ROOT" import -lock-timeout=300s 'proxmox_virtual_environment_file.cloud_init[2]' "${TF_VAR_proxmox_node}:snippets/ci-debian-03.yaml" || echo "⚠️ cloud-init[2] déjà importé"
+    - echo ""
+    - echo "✅ Import terminé. Affichage du state :"
+    - terraform -chdir="$TF_ROOT" state list
+    - echo ""
+    - echo "✅ Vous pouvez maintenant lancer terraform:apply pour appliquer les modifications (RAM 2048 -> 4096)"
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+      when: manual
+  
