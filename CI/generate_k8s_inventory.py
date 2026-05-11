@@ -56,8 +56,11 @@ private_key = os.environ.get(
     os.path.expanduser("~/.ssh/terraform_proxmox"),
 )
 
-vm_name_prefix = os.environ.get("TF_VAR_vm_name_prefix", "k8s")
+vm_name_prefix = os.environ.get("TF_VAR_vm_name_prefix", "debian")
 vm_ip_base = os.environ.get("TF_VAR_vm_ip_base", ".".join(vm_ips[0].split(".")[:3]))
+
+k8s_version_minor = os.environ.get("THEMEPARK_K8S_VERSION_MINOR", "1.34")
+pod_network_cidr = os.environ.get("THEMEPARK_POD_NETWORK_CIDR", "192.168.0.0/16")
 metallb_range = os.environ.get(
     "THEMEPARK_METALLB_RANGE",
     f"{vm_ip_base}.240-{vm_ip_base}.250",
@@ -106,6 +109,8 @@ lines.append(f"ansible_user={ssh_user}")
 lines.append(f"ansible_ssh_private_key_file={private_key}")
 lines.append(f"ansible_ssh_common_args='{common_args}'")
 lines.append(f"control_plane_ip={control_plane}")
+lines.append(f"k8s_version_minor={k8s_version_minor}")
+lines.append(f"pod_network_cidr={pod_network_cidr}")
 lines.append(f"metallb_ip_range={metallb_range}")
 lines.append("")
 
