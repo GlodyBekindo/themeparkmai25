@@ -4,6 +4,10 @@
   become: true
   gather_facts: false
 
+  vars:
+    metallb_version: "v0.14.9"
+    metallb_manifest_url: "https://raw.githubusercontent.com/metallb/metallb/{{ metallb_version }}/config/manifests/metallb-native.yaml"
+
   tasks:
     - name: Install Helm if missing
       ansible.builtin.shell: |
@@ -24,16 +28,64 @@
         KUBECONFIG: /etc/kubernetes/admin.conf
       changed_when: false
 
-    - name: Install MetalLB native manifests
-      ansible.builtin.command: kubectl apply -f https://raw.githubusercontent.com/metallb/metallb/v0.14.9/config/manifests/metallb-native.yaml
-      environment:
-        KUBECONFIG: /etc/kubernetes/admin.conf
+    - name: Wait for Kubernetes API before installing addons
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get --raw=/readyz
+      register: kube_api_ready_for_addons
+      retries: 60
+      delay: 5
+      until: kube_api_ready_for_addons.rc == 0 and 'ok' in kube_api_ready_for_addons.stdout
       changed_when: false
 
-    - name: Wait for MetalLB controller
-      ansible.builtin.command: kubectl rollout status deployment/controller -n metallb-system --timeout=300s
-      environment:
-        KUBECONFIG: /etc/kubernetes/admin.conf
+    - name: Wait for all nodes to be Ready before installing addons
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf wait --for=condition=Ready node --all --timeout=1200s
+      changed_when: false
+
+    - name: Wait for Calico daemonset rollout before installing addons
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf rollout status daemonset/calico-node -n kube-system --timeout=1200s
+      changed_when: false
+
+    - name: Show nodes before MetalLB install
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get nodes -o wide
+      changed_when: false
+
+    - name: Show kube-system pods before MetalLB install
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get pods -n kube-system -o wide
+      changed_when: false
+
+    - name: Install MetalLB native manifests
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf apply -f {{ metallb_manifest_url }}
+      changed_when: false
+
+    - name: Wait for MetalLB namespace to exist
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get namespace metallb-system
+      register: metallb_namespace
+      retries: 30
+      delay: 5
+      until: metallb_namespace.rc == 0
+      changed_when: false
+
+    - name: Wait for MetalLB controller deployment to exist
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get deployment controller -n metallb-system
+      register: metallb_controller_exists
+      retries: 30
+      delay: 5
+      until: metallb_controller_exists.rc == 0
+      changed_when: false
+
+    - name: Wait for MetalLB controller rollout
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf rollout status deployment/controller -n metallb-system --timeout=900s
+      register: metallb_controller_rollout
+      retries: 2
+      delay: 30
+      until: metallb_controller_rollout.rc == 0
+      changed_when: false
+
+    - name: Wait for MetalLB speaker daemonset rollout
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf rollout status daemonset/speaker -n metallb-system --timeout=900s
+      register: metallb_speaker_rollout
+      retries: 2
+      delay: 30
+      until: metallb_speaker_rollout.rc == 0
       changed_when: false
 
     - name: Configure MetalLB IP pool
@@ -57,9 +109,7 @@
             namespace: metallb-system
 
     - name: Apply MetalLB IP pool
-      ansible.builtin.command: kubectl apply -f /tmp/metallb-pool.yaml
-      environment:
-        KUBECONFIG: /etc/kubernetes/admin.conf
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf apply -f /tmp/metallb-pool.yaml
       changed_when: false
 
     - name: Install or upgrade ingress-nginx
@@ -69,7 +119,7 @@
         --create-namespace
         --set controller.service.type=LoadBalancer
         --wait
-        --timeout 10m
+        --timeout 15m
       environment:
         KUBECONFIG: /etc/kubernetes/admin.conf
       changed_when: false
