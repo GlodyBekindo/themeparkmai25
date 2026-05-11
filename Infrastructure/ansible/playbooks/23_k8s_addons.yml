@@ -5,6 +5,7 @@
   gather_facts: false
 
   vars:
+    bootstrap_kubeconfig: "/etc/kubernetes/super-admin.conf"
     metallb_version: "v0.14.9"
     metallb_manifest_url: "https://raw.githubusercontent.com/metallb/metallb/{{ metallb_version }}/config/manifests/metallb-native.yaml"
 
@@ -18,18 +19,18 @@
     - name: Add ingress-nginx Helm repo
       ansible.builtin.command: helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx
       environment:
-        KUBECONFIG: /etc/kubernetes/admin.conf
+        KUBECONFIG: "{{ bootstrap_kubeconfig }}"
       failed_when: false
       changed_when: false
 
     - name: Update Helm repositories
       ansible.builtin.command: helm repo update
       environment:
-        KUBECONFIG: /etc/kubernetes/admin.conf
+        KUBECONFIG: "{{ bootstrap_kubeconfig }}"
       changed_when: false
 
     - name: Wait for Kubernetes API before installing addons
-      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get --raw=/readyz
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get --raw=/readyz
       register: kube_api_ready_for_addons
       retries: 60
       delay: 5
@@ -37,27 +38,27 @@
       changed_when: false
 
     - name: Wait for all nodes to be Ready before installing addons
-      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf wait --for=condition=Ready node --all --timeout=1200s
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} wait --for=condition=Ready node --all --timeout=1200s
       changed_when: false
 
     - name: Wait for Calico daemonset rollout before installing addons
-      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf rollout status daemonset/calico-node -n kube-system --timeout=1200s
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} rollout status daemonset/calico-node -n kube-system --timeout=1200s
       changed_when: false
 
     - name: Show nodes before MetalLB install
-      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get nodes -o wide
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get nodes -o wide
       changed_when: false
 
     - name: Show kube-system pods before MetalLB install
-      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get pods -n kube-system -o wide
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get pods -n kube-system -o wide
       changed_when: false
 
     - name: Install MetalLB native manifests
-      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf apply -f {{ metallb_manifest_url }}
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} apply -f {{ metallb_manifest_url }}
       changed_when: false
 
     - name: Wait for MetalLB namespace to exist
-      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get namespace metallb-system
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get namespace metallb-system
       register: metallb_namespace
       retries: 30
       delay: 5
@@ -65,7 +66,7 @@
       changed_when: false
 
     - name: Wait for MetalLB controller deployment to exist
-      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get deployment controller -n metallb-system
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get deployment controller -n metallb-system
       register: metallb_controller_exists
       retries: 30
       delay: 5
@@ -73,15 +74,37 @@
       changed_when: false
 
     - name: Wait for MetalLB controller rollout
-      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf rollout status deployment/controller -n metallb-system --timeout=900s
-      register: metallb_controller_rollout
-      retries: 2
-      delay: 30
-      until: metallb_controller_rollout.rc == 0
-      changed_when: false
+      block:
+        - name: Wait for MetalLB controller rollout
+          ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} rollout status deployment/controller -n metallb-system --timeout=900s
+          register: metallb_controller_rollout
+          retries: 2
+          delay: 30
+          until: metallb_controller_rollout.rc == 0
+          changed_when: false
+
+      rescue:
+        - name: Show MetalLB pods after controller rollout failure
+          ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get pods -n metallb-system -o wide
+          changed_when: false
+          failed_when: false
+
+        - name: Describe MetalLB controller after rollout failure
+          ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} describe deployment controller -n metallb-system
+          changed_when: false
+          failed_when: false
+
+        - name: Show MetalLB events after controller rollout failure
+          ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get events -n metallb-system --sort-by=.lastTimestamp
+          changed_when: false
+          failed_when: false
+
+        - name: Fail after MetalLB controller diagnostic
+          ansible.builtin.fail:
+            msg: "MetalLB controller did not finish rolling out. Diagnostics were printed above."
 
     - name: Wait for MetalLB speaker daemonset rollout
-      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf rollout status daemonset/speaker -n metallb-system --timeout=900s
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} rollout status daemonset/speaker -n metallb-system --timeout=900s
       register: metallb_speaker_rollout
       retries: 2
       delay: 30
@@ -109,7 +132,7 @@
             namespace: metallb-system
 
     - name: Apply MetalLB IP pool
-      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf apply -f /tmp/metallb-pool.yaml
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} apply -f /tmp/metallb-pool.yaml
       changed_when: false
 
     - name: Install or upgrade ingress-nginx
@@ -121,5 +144,5 @@
         --wait
         --timeout 15m
       environment:
-        KUBECONFIG: /etc/kubernetes/admin.conf
+        KUBECONFIG: "{{ bootstrap_kubeconfig }}"
       changed_when: false
