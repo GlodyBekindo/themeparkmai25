@@ -227,6 +227,14 @@ kubernetes:bootstrap:
     - cp "$SSH_KNOWN_HOSTS" ~/.ssh/known_hosts
     - chmod 644 ~/.ssh/known_hosts
     - export THEMEPARK_SSH_KEY_PATH="$HOME/.ssh/terraform_proxmox"
+        - ssh-keygen -y -f "$THEMEPARK_SSH_KEY_PATH" | awk '{print $1" "$2}' > /tmp private_key_derived.pub
+        - printf '%s\n' "$TF_VAR_ssh_public_key" | awk '{print $1" "$2}' > /tmp/terraform_declared.pub
+        - |
+          if ! diff -u /tmp/terraform_declared.pub /tmp/private_key_derived.pub; then
+            echo "ERROR: TF_VAR_ssh_public_key does not match PROXMOX_SSH_PRIVATE_KEY."
+            echo "The VM user created by Cloud-Init cannot be reached with the private key used by the pipeline."
+            exit 1
+          fi
   script:
     - python3 CI/generate_k8s_inventory.py "${TF_ROOT}/terraform-outputs.json" "$K8S_INVENTORY"
     - bash CI/wait_for_ssh.sh "$K8S_INVENTORY" 900
