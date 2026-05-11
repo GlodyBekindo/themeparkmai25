@@ -127,19 +127,19 @@ resource "proxmox_virtual_environment_vm" "debian" {
   }
 
   cpu {
-    cores = var.vm_cores
+    cores = count.index == 0 ? var.master_cores : var.worker_cores
     type  = "host"
   }
 
   memory {
-    dedicated = var.vm_memory
+    dedicated = count.index == 0 ? var.master_memory : var.worker_memory
   }
 
   # Disque cloné depuis le template ZFS
   disk {
     datastore_id = "vmdata"
     interface    = "scsi0"
-    size         = var.vm_disk_gb
+    size = count.index == 0 ? var.master_disk_gb : var.worker_disk_gb
     file_format  = "raw"
     iothread     = true
     discard      = "on"
