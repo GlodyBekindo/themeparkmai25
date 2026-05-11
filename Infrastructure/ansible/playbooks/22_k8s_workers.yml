@@ -4,6 +4,9 @@
   become: true
   gather_facts: false
 
+  vars:
+    bootstrap_kubeconfig: "/etc/kubernetes/super-admin.conf"
+
   tasks:
     - name: Generate join command
       ansible.builtin.command: kubeadm token create --print-join-command
@@ -50,23 +53,53 @@
   become: true
   gather_facts: false
 
+  vars:
+    bootstrap_kubeconfig: "/etc/kubernetes/super-admin.conf"
+
   tasks:
     - name: Show nodes immediately after worker join
-      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get nodes -o wide
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get nodes -o wide
       changed_when: false
 
     - name: Wait for all Kubernetes nodes to become Ready
-      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf wait --for=condition=Ready node --all --timeout=1200s
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} wait --for=condition=Ready node --all --timeout=1200s
       changed_when: false
 
     - name: Wait for Calico daemonset rollout on all nodes
-      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf rollout status daemonset/calico-node -n kube-system --timeout=1200s
-      changed_when: false
+      block:
+        - name: Wait for Calico daemonset rollout on all nodes
+          ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} rollout status daemonset/calico-node -n kube-system --timeout=1200s
+          changed_when: false
+
+      rescue:
+        - name: Show nodes after Calico rollout failure
+          ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get nodes -o wide
+          changed_when: false
+          failed_when: false
+
+        - name: Show kube-system pods after Calico rollout failure
+          ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get pods -n kube-system -o wide
+          changed_when: false
+          failed_when: false
+
+        - name: Describe Calico daemonset after rollout failure
+          ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} describe daemonset calico-node -n kube-system
+          changed_when: false
+          failed_when: false
+
+        - name: Show recent kube-system events after Calico rollout failure
+          ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get events -n kube-system --sort-by=.lastTimestamp
+          changed_when: false
+          failed_when: false
+
+        - name: Fail after Calico diagnostic
+          ansible.builtin.fail:
+            msg: "Calico daemonset did not finish rolling out. Diagnostics were printed above."
 
     - name: Show kube-system pods after all nodes are Ready
-      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get pods -n kube-system -o wide
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get pods -n kube-system -o wide
       changed_when: false
 
     - name: Show final nodes status
-      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get nodes -o wide
+      ansible.builtin.command: kubectl --kubeconfig={{ bootstrap_kubeconfig }} get nodes -o wide
       changed_when: false
