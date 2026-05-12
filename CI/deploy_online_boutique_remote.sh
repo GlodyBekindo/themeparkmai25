@@ -30,6 +30,7 @@ dump_debug() {
   echo "Namespace: ${NAMESPACE}"
   echo "Chart dir: ${CHART_DIR}"
   echo "Values file: ${VALUES_FILE}"
+  echo "Ingress file: ${INGRESS_FILE}"
   echo "Image repository: ${CI_REGISTRY_IMAGE}"
   echo "Image tag: ${CI_COMMIT_SHORT_SHA}"
   echo
@@ -67,7 +68,17 @@ dump_debug() {
   echo
 
   echo "---- Non-ready pods details ----"
-  for pod in $(kubectl -n "$NAMESPACE" get pods --no-headers 2>/dev/null | awk '$2 !~ /^([0-9]+)\/\1$/ || $3 != "Running" {print $1}'); do
+  for pod in $(
+    kubectl -n "$NAMESPACE" get pods --no-headers 2>/dev/null \
+    | awk '
+      {
+        split($2, ready, "/")
+        if (ready[1] != ready[2] || $3 != "Running") {
+          print $1
+        }
+      }
+    ' || true
+  ); do
     echo
     echo "##### DESCRIBE POD: ${pod} #####"
     kubectl -n "$NAMESPACE" describe pod "$pod" || true
@@ -123,6 +134,12 @@ for i in $(seq 1 60); do
   sleep 2
 done
 
+if kubectl get namespace "$NAMESPACE" >/dev/null 2>&1; then
+  echo "ERROR: namespace still exists after cleanup timeout: $NAMESPACE"
+  kubectl get namespace "$NAMESPACE" -o yaml || true
+  exit 1
+fi
+
 echo "Creating namespace and registry secret..."
 
 kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
@@ -170,7 +187,10 @@ while [ "$SECONDS" -lt "$deadline" ]; do
   echo "---- Pod status ----"
   kubectl -n "$NAMESPACE" get pods -o wide || true
 
-  bad_pods="$(kubectl -n "$NAMESPACE" get pods --no-headers 2>/dev/null | awk '$3 ~ /CrashLoopBackOff|ImagePullBackOff|ErrImagePull|CreateContainerConfigError|RunContainerError|Error/ {print $1":"$3}' || true)"
+  bad_pods="$(
+    kubectl -n "$NAMESPACE" get pods --no-headers 2>/dev/null \
+    | awk '$3 ~ /CrashLoopBackOff|ImagePullBackOff|ErrImagePull|CreateContainerConfigError|CreateContainerError|RunContainerError|Error|OOMKilled/ {print $1 ":" $3}' || true
+  )"
 
   if [ -n "$bad_pods" ]; then
     echo
@@ -179,17 +199,43 @@ while [ "$SECONDS" -lt "$deadline" ]; do
     exit 1
   fi
 
-  not_ready_count="$(kubectl -n "$NAMESPACE" get deploy --no-headers 2>/dev/null | awk '$2 !~ /^([0-9]+)\/\1$/ {count++} END {print count+0}')"
+  not_ready_count="$(
+    kubectl -n "$NAMESPACE" get deploy --no-headers 2>/dev/null \
+    | awk '
+      {
+        split($2, ready, "/")
+        if (ready[1] != ready[2]) {
+          count++
+        }
+      }
+      END {
+        print count + 0
+      }
+    '
+  )"
 
   if [ "$not_ready_count" -eq 0 ]; then
+    echo
     echo "All deployments are ready."
+    kubectl -n "$NAMESPACE" get deploy -o wide
+    kubectl -n "$NAMESPACE" get pods -o wide
     break
   fi
 
   sleep 10
 done
 
-remaining_not_ready="$(kubectl -n "$NAMESPACE" get deploy --no-headers 2>/dev/null | awk '$2 !~ /^([0-9]+)\/\1$/ {print $1":"$2}' || true)"
+remaining_not_ready="$(
+  kubectl -n "$NAMESPACE" get deploy --no-headers 2>/dev/null \
+  | awk '
+    {
+      split($2, ready, "/")
+      if (ready[1] != ready[2]) {
+        print $1 ":" $2
+      }
+    }
+  ' || true
+)"
 
 if [ -n "$remaining_not_ready" ]; then
   echo "ERROR: Rollout timeout. Remaining non-ready deployments:"
