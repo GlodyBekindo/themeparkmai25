@@ -48,6 +48,29 @@ Host themepark-control-plane
   ConnectTimeout 10
 EOF
 
+echo "Checking rsync on remote control-plane ${CONTROL_PLANE_IP}..."
+
+ssh -F "$SSH_CONFIG" themepark-control-plane "
+  if ! command -v rsync >/dev/null 2>&1; then
+    echo 'rsync missing on remote control-plane. Installing it...'
+    sudo bash -lc '
+      set -e
+      export DEBIAN_FRONTEND=noninteractive
+
+      for i in 1 2 3 4 5; do
+        apt-get update && apt-get install -y rsync && exit 0
+        echo \"apt/rsync installation failed, retrying in 10 seconds...\"
+        sleep 10
+      done
+
+      apt-get update
+      apt-get install -y rsync
+    '
+  else
+    echo 'rsync already installed on remote control-plane.'
+  fi
+"
+
 rsync -az --delete \
   -e "ssh -F ${SSH_CONFIG}" \
   "$LOCAL_PATH" \
