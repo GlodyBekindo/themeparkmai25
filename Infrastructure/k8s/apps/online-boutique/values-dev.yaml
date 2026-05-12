@@ -1,19 +1,12 @@
 # Values used by GitLab CI for the dev release.
 # images.repository and images.tag are injected by the pipeline.
+
 images:
   repository: ""
   tag: ""
 
 serviceAccounts:
   create: false
-
-frontend:
-  externalService: false
-  platform: onprem
-  cymbalBranding: false
-
-loadGenerator:
-  create: true
 
 networkPolicies:
   create: false
@@ -24,3 +17,57 @@ securityContext:
 seccompProfile:
   enable: true
   type: RuntimeDefault
+
+frontend:
+  create: true
+  externalService: false
+  platform: onprem
+  cymbalBranding: false
+  singleSharedSession: false
+
+loadGenerator:
+  create: false
+  checkFrontendInitContainer: false
+
+cartDatabase:
+  type: redis
+  connectionString: "redis-cart:6379"
+  inClusterRedis:
+    create: true
+    name: redis-cart
+    publicRepository: true
+
+adService:
+  create: true
+
+cartService:
+  create: true
+
+checkoutService:
+  create: true
+
+currencyService:
+  create: true
+
+emailService:
+  create: true
+
+paymentService:
+  create: true
+
+productCatalogService:
+  create: true
+
+recommendationService:
+  create: true
+
+shippingService:
+  create: true
+
+opentelemetryCollector:
+  create: false
+
+googleCloudOperations:
+  profiler: false
+  tracing: false
+  metrics: false
