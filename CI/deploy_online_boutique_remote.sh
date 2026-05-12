@@ -63,22 +63,22 @@ dump_debug() {
   echo
 
   echo "---- Recent namespace events ----"
-  kubectl -n "$NAMESPACE" get events --sort-by=.lastTimestamp | tail -80 || true
+  kubectl -n "$NAMESPACE" get events --sort-by=.lastTimestamp | tail -120 || true
   echo
 
-  echo "---- Describe non-ready pods ----"
+  echo "---- Non-ready pods details ----"
   for pod in $(kubectl -n "$NAMESPACE" get pods --no-headers 2>/dev/null | awk '$2 !~ /^([0-9]+)\/\1$/ || $3 != "Running" {print $1}'); do
     echo
     echo "##### DESCRIBE POD: ${pod} #####"
     kubectl -n "$NAMESPACE" describe pod "$pod" || true
 
     echo
-    echo "##### LOGS POD: ${pod} #####"
-    kubectl -n "$NAMESPACE" logs "$pod" --all-containers --tail=120 || true
+    echo "##### CURRENT LOGS POD: ${pod} #####"
+    kubectl -n "$NAMESPACE" logs "$pod" --all-containers --tail=160 || true
 
     echo
     echo "##### PREVIOUS LOGS POD: ${pod} #####"
-    kubectl -n "$NAMESPACE" logs "$pod" --all-containers --previous --tail=120 || true
+    kubectl -n "$NAMESPACE" logs "$pod" --all-containers --previous --tail=160 || true
   done
 
   echo
@@ -111,6 +111,18 @@ if [ ! -f "$INGRESS_FILE" ]; then
   exit 1
 fi
 
+echo "Cleaning previous failed release if present..."
+helm uninstall "$RELEASE" -n "$NAMESPACE" || true
+kubectl delete namespace "$NAMESPACE" --ignore-not-found=true || true
+
+echo "Waiting for namespace cleanup..."
+for i in $(seq 1 60); do
+  if ! kubectl get namespace "$NAMESPACE" >/dev/null 2>&1; then
+    break
+  fi
+  sleep 2
+done
+
 echo "Creating namespace and registry secret..."
 
 kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
@@ -138,24 +150,58 @@ helm template "$RELEASE" "$CHART_DIR" \
   >/tmp/online-boutique-rendered.yaml
 
 echo "Rendered Kubernetes objects:"
-grep -E '^(kind:|  name:|  namespace:)' /tmp/online-boutique-rendered.yaml | head -120 || true
+grep -E '^(kind:|  name:|  namespace:)' /tmp/online-boutique-rendered.yaml | head -150 || true
 
 echo "Deploying Online Boutique with Helm..."
-
 helm upgrade --install "$RELEASE" "$CHART_DIR" \
   --namespace "$NAMESPACE" \
   --values "$VALUES_FILE" \
   --set images.repository="$CI_REGISTRY_IMAGE" \
   --set images.tag="$CI_COMMIT_SHORT_SHA" \
-  --wait \
-  --timeout 30m \
+  --timeout 8m \
   --debug
+
+echo "Monitoring rollout with fast-fail logic..."
+
+deadline=$((SECONDS + 480))
+
+while [ "$SECONDS" -lt "$deadline" ]; do
+  echo
+  echo "---- Pod status ----"
+  kubectl -n "$NAMESPACE" get pods -o wide || true
+
+  bad_pods="$(kubectl -n "$NAMESPACE" get pods --no-headers 2>/dev/null | awk '$3 ~ /CrashLoopBackOff|ImagePullBackOff|ErrImagePull|CreateContainerConfigError|RunContainerError|Error/ {print $1":"$3}' || true)"
+
+  if [ -n "$bad_pods" ]; then
+    echo
+    echo "ERROR: Failing fast because unhealthy pods were detected:"
+    echo "$bad_pods"
+    exit 1
+  fi
+
+  not_ready_count="$(kubectl -n "$NAMESPACE" get deploy --no-headers 2>/dev/null | awk '$2 !~ /^([0-9]+)\/\1$/ {count++} END {print count+0}')"
+
+  if [ "$not_ready_count" -eq 0 ]; then
+    echo "All deployments are ready."
+    break
+  fi
+
+  sleep 10
+done
+
+remaining_not_ready="$(kubectl -n "$NAMESPACE" get deploy --no-headers 2>/dev/null | awk '$2 !~ /^([0-9]+)\/\1$/ {print $1":"$2}' || true)"
+
+if [ -n "$remaining_not_ready" ]; then
+  echo "ERROR: Rollout timeout. Remaining non-ready deployments:"
+  echo "$remaining_not_ready"
+  exit 1
+fi
 
 echo "Applying ingress..."
 kubectl apply -f "$INGRESS_FILE"
 
 echo "Waiting for frontend rollout..."
-kubectl rollout status deployment/frontend -n "$NAMESPACE" --timeout=600s
+kubectl rollout status deployment/frontend -n "$NAMESPACE" --timeout=300s
 
 echo "Final deployment status..."
 kubectl get pods -n "$NAMESPACE" -o wide
