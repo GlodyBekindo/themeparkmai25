@@ -65,6 +65,7 @@
           - ebtables
           - ethtool
           - software-properties-common
+          - rsync
         state: present
         update_cache: true
 
