@@ -39,6 +39,13 @@ cartDatabase:
 
 adService:
   create: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 180Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
 
 cartService:
   create: true
@@ -48,9 +55,23 @@ checkoutService:
 
 currencyService:
   create: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
 
 emailService:
   create: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
 
 paymentService:
   create: true
@@ -60,6 +81,13 @@ productCatalogService:
 
 recommendationService:
   create: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 700m
+      memory: 768Mi
 
 shippingService:
   create: true
