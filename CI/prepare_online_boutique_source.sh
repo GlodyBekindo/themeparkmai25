@@ -31,24 +31,18 @@ for dockerfile in app_dir.rglob("Dockerfile"):
     text = dockerfile.read_text(encoding="utf-8")
     original = text
 
-    # GitLab/Kaniko runner currently cannot authenticate against gcr.io.
-    # For Go static services, replace distroless/static runtime with scratch.
     text = re.sub(
         r"FROM\s+gcr\.io/distroless/static[^\s]*",
         "FROM scratch",
         text,
     )
 
-    # If upstream used the named distroless user, scratch has no /etc/passwd.
-    # Numeric UID/GID is valid and avoids runtime user lookup failures.
     text = re.sub(
         r"(?m)^USER\s+nonroot\s*$",
         "USER 65532:65532",
         text,
     )
 
-    # Defensive patch: if a Go build command exists and CGO is not explicitly disabled,
-    # force static-friendly compilation.
     if "FROM scratch" in text and "CGO_ENABLED=0" not in text:
         text = re.sub(
             r"RUN\s+go\s+build\s+",
@@ -81,6 +75,69 @@ if remaining:
     raise SystemExit(1)
 
 print("Dockerfile runtime patching completed.")
+PY
+
+echo "Patching Helm probes and resources for GitLab CI / small Kubernetes lab..."
+
+python3 - <<'PY'
+from pathlib import Path
+import re
+
+chart_dir = Path("Application/online-boutique/helm-chart")
+
+if not chart_dir.exists():
+    raise SystemExit("ERROR: Helm chart directory does not exist")
+
+patched = []
+
+def patch_probe_block(text: str) -> str:
+    # Replace very aggressive probe defaults.
+    text = re.sub(r"initialDelaySeconds:\s*0\b", "initialDelaySeconds: 30", text)
+    text = re.sub(r"initialDelaySeconds:\s*5\b", "initialDelaySeconds: 30", text)
+    text = re.sub(r"initialDelaySeconds:\s*10\b", "initialDelaySeconds: 30", text)
+    text = re.sub(r"initialDelaySeconds:\s*15\b", "initialDelaySeconds: 30", text)
+
+    text = re.sub(r"timeoutSeconds:\s*1\b", "timeoutSeconds: 5", text)
+
+    # Do not kill slow Python services too early.
+    text = re.sub(r"periodSeconds:\s*5\b", "periodSeconds: 10", text)
+    text = re.sub(r"failureThreshold:\s*3\b", "failureThreshold: 12", text)
+
+    return text
+
+for yaml_file in list(chart_dir.rglob("*.yaml")) + list(chart_dir.rglob("*.yml")):
+    text = yaml_file.read_text(encoding="utf-8")
+    original = text
+
+    text = patch_probe_block(text)
+
+    if text != original:
+        yaml_file.write_text(text, encoding="utf-8")
+        patched.append(str(yaml_file))
+
+if patched:
+    print("Patched Helm probe files:")
+    for path in patched:
+        print(f"- {path}")
+else:
+    print("No Helm probe patch was required.")
+
+# Diagnostic output.
+print("Final probe settings found in chart:")
+for yaml_file in list(chart_dir.rglob("*.yaml")) + list(chart_dir.rglob("*.yml")):
+    text = yaml_file.read_text(encoding="utf-8")
+    if "livenessProbe" in text or "readinessProbe" in text:
+        print(f"--- {yaml_file} ---")
+        for line in text.splitlines():
+            if any(key in line for key in [
+                "livenessProbe",
+                "readinessProbe",
+                "initialDelaySeconds",
+                "timeoutSeconds",
+                "periodSeconds",
+                "failureThreshold",
+            ]):
+                print(line)
 PY
 
 echo "Final runtime base references:"
