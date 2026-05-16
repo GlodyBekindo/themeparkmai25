@@ -1,4 +1,6 @@
-# Projet DevOps "THEME PARK"
+# Projet DevOps "Déploiement et cycle de vie d'une application"
+## Online Boutique (microservice-devops-project)
+
 
 {{DEVOPS_NAME}} - {{SCHOOL_NAME}} - {{TEAM}}
 Session : {{SESSION}}
@@ -14,8 +16,8 @@ Session : {{SESSION}}
 
 # Périmètre
 
-- Application: existante et fonctionnelle, mais non conforme aux principes DevOps
-- Objectif: améliorer l’existant par l’industrialisation DevOps, sans reconstruire l’application
+-  Application: Online Boutique (microservice-devops-project), application e-commerce en architecture microservices composée de 11 services polyglottes (Go, Java, Python, Node.js, .NET) — fork Datascientest du projet officiel Google Cloud Platform
+- Objectif: industrialiser le déploiement et le cycle de vie de l'application via les pratiques DevOps (IaC, CI/CD, observabilité, sécurisation)
 - Équipe: Projet en groupe, dépôt Git dédié
 
 # Livrables globaux
@@ -155,7 +157,7 @@ Un compte spécial pour Terraform a été créé sur le serveur, et le code IaC 
 
 Cluster Kubernetes :
 
-Déploiement via Terraform de 3 VM linux debian 13 pour l’hyperviseur KVM (configuration : 2 CPU, 4Go de RAM, 20Go HDD)
+Déploiement via Terraform de 3 VM linux debian 12 pour l’hyperviseur KVM (configuration : 2 CPU, 4Go de RAM, 20Go HDD)
 
 Configuration de chaque noeud (1 master + 2 slaves) via 3 rôles ansible
 
