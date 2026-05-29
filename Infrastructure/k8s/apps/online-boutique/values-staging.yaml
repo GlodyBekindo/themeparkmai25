@@ -1,0 +1,101 @@
+# Values used by GitLab CI for the staging release.
+# images.repository and images.tag are injected by the pipeline.
+
+images:
+  repository: ""
+  tag: ""
+
+serviceAccounts:
+  create: false
+
+networkPolicies:
+  create: false
+
+securityContext:
+  enable: true
+
+seccompProfile:
+  enable: true
+  type: RuntimeDefault
+
+frontend:
+  create: true
+  externalService: false
+  platform: onprem
+  cymbalBranding: false
+  singleSharedSession: false
+
+loadGenerator:
+  create: false
+  checkFrontendInitContainer: false
+
+cartDatabase:
+  type: redis
+  connectionString: "redis-cart:6379"
+  inClusterRedis:
+    create: true
+    name: redis-cart
+    publicRepository: true
+
+adService:
+  create: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 180Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+cartService:
+  create: true
+
+checkoutService:
+  create: true
+
+currencyService:
+  create: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+emailService:
+  create: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+paymentService:
+  create: true
+
+productCatalogService:
+  create: true
+
+recommendationService:
+  create: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 700m
+      memory: 768Mi
+
+shippingService:
+  create: true
+
+opentelemetryCollector:
+  create: false
+
+googleCloudOperations:
+  profiler: false
+  tracing: false
+  metrics: false

@@ -30,6 +30,8 @@ required = [
     "TF_VAR_vm_memory",
     "TF_VAR_vm_name_prefix",
     "TF_VAR_vm_password_hash",
+    "MINIO_ROOT_USER",
+    "MINIO_ROOT_PASSWORD",
 ]
 
 missing = [name for name in required if not os.environ.get(name)]

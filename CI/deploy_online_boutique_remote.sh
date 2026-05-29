@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DEPLOY_ENV="${DEPLOY_ENV:?DEPLOY_ENV is required: dev or prod}"
+DEPLOY_ENV="${DEPLOY_ENV:?DEPLOY_ENV is required: dev, staging or prod}"
+case "$DEPLOY_ENV" in
+  dev|staging|prod) ;;
+  *) echo "ERROR: DEPLOY_ENV must be dev, staging or prod. Got: ${DEPLOY_ENV}"; exit 1 ;;
+esac
 NAMESPACE="online-boutique-${DEPLOY_ENV}"
 RELEASE="online-boutique-${DEPLOY_ENV}"
 
@@ -122,25 +126,7 @@ if [ ! -f "$INGRESS_FILE" ]; then
   exit 1
 fi
 
-echo "Cleaning previous failed release if present..."
-helm uninstall "$RELEASE" -n "$NAMESPACE" || true
-kubectl delete namespace "$NAMESPACE" --ignore-not-found=true || true
-
-echo "Waiting for namespace cleanup..."
-for i in $(seq 1 60); do
-  if ! kubectl get namespace "$NAMESPACE" >/dev/null 2>&1; then
-    break
-  fi
-  sleep 2
-done
-
-if kubectl get namespace "$NAMESPACE" >/dev/null 2>&1; then
-  echo "ERROR: namespace still exists after cleanup timeout: $NAMESPACE"
-  kubectl get namespace "$NAMESPACE" -o yaml || true
-  exit 1
-fi
-
-echo "Creating namespace and registry secret..."
+echo "Creating/updating namespace and registry secret..."
 
 kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
 

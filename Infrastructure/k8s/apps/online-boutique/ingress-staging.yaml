@@ -1,0 +1,24 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: online-boutique
+  namespace: online-boutique-staging
+  annotations:
+    cert-manager.io/cluster-issuer: themepark-local-ca
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - staging.boutique.themepark.local
+      secretName: online-boutique-staging-tls
+  rules:
+    - host: staging.boutique.themepark.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80

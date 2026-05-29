@@ -13,10 +13,15 @@ stages:
   - deploy_infra
   - export_infra
   - bootstrap_k8s
+  - platform_storage
+  - platform_backup
+  - platform_tls
   - prepare_app
   - build_app
   - deploy_dev
   - verify_dev
+  - deploy_staging
+  - verify_staging
   - deploy_prod
   - verify_prod
   - optional_monitoring
@@ -40,7 +45,13 @@ variables:
   TF_HTTP_RETRY_WAIT_MIN: "5"
   TF_HTTP_USERNAME: "gitlab-ci-token"
   TF_HTTP_PASSWORD: "${CI_JOB_TOKEN}"
-
+  MINIO_REPO_BUCKET: "themepark-repo-backups"
+  VELERO_BUCKET: "themepark-velero"
+  VELERO_VERSION: "v1.18.0"
+  VELERO_AWS_PLUGIN_VERSION: "v1.14.0"
+  VELERO_DAILY_SCHEDULE: "0 2 * * *"
+  VELERO_TTL: "168h0m0s"
+  CERT_MANAGER_VERSION: "v1.20.2"
 .default_terraform:
   image:
     name: hashicorp/terraform:1.13.4
@@ -208,6 +219,14 @@ terraform:outputs:
       - ${K8S_INVENTORY}
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      changes:
+        - Infrastructure/Proxmox/**/*
+        - Infrastructure/ansible/**/*
+        - Infrastructure/k8s/**/*
+        - Application/**/*
+        - CI/**/*
+        - .gitlab-ci.yml
+        - Infrastructure/Proxmox/.gitlab-ci.yml
     - if: '$CI_PIPELINE_SOURCE == "web"'
 
 kubernetes:bootstrap:
@@ -249,6 +268,152 @@ kubernetes:bootstrap:
       - ${K8S_INVENTORY}
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      changes:
+        - Infrastructure/Proxmox/**/*
+        - Infrastructure/ansible/**/*
+        - CI/generate_k8s_inventory.py
+        - CI/wait_for_ssh.sh
+        - .gitlab-ci.yml
+        - Infrastructure/Proxmox/.gitlab-ci.yml
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
+  
+platform:minio:
+  image: alpine:3.20
+  stage: platform_storage
+  needs:
+    - job: terraform:outputs
+      artifacts: true
+    - job: kubernetes:bootstrap
+      optional: true
+  before_script:
+    - apk add --no-cache bash openssh-client rsync python3 coreutils
+    - python3 CI/normalize_line_endings.py
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - cp "$PROXMOX_SSH_PRIVATE_KEY" ~/.ssh/terraform_proxmox
+    - chmod 600 ~/.ssh/terraform_proxmox
+    - cp "$SSH_KNOWN_HOSTS" ~/.ssh/known_hosts
+    - chmod 644 ~/.ssh/known_hosts
+    - export THEMEPARK_SSH_KEY_PATH="$HOME/.ssh/terraform_proxmox"
+  script:
+    - bash CI/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" "sudo mkdir -p /opt/themepark/platform/minio && sudo chown -R ${TF_VAR_ssh_user}:${TF_VAR_ssh_user} /opt/themepark/platform"
+    - bash CI/control_plane_rsync.sh "${TF_ROOT}/terraform-outputs.json" "Infrastructure/k8s/platform/minio/" "/opt/themepark/platform/minio/"
+    - bash CI/control_plane_rsync.sh "${TF_ROOT}/terraform-outputs.json" "CI/install_minio_remote.sh" "/tmp/install_minio_remote.sh"
+    - MINIO_ROOT_PASSWORD_B64="$(printf '%s' "$MINIO_ROOT_PASSWORD" | base64 -w0)"
+    - |
+      bash CI/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" \
+        "sudo chmod +x /tmp/install_minio_remote.sh && sudo MINIO_ROOT_USER='${MINIO_ROOT_USER}' MINIO_ROOT_PASSWORD_B64='${MINIO_ROOT_PASSWORD_B64}' MINIO_REPO_BUCKET='${MINIO_REPO_BUCKET}' VELERO_BUCKET='${VELERO_BUCKET}' CI_PIPELINE_ID='${CI_PIPELINE_ID}' /tmp/install_minio_remote.sh"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      changes:
+        - Infrastructure/k8s/platform/minio/**/*
+        - CI/install_minio_remote.sh
+        - Infrastructure/Proxmox/.gitlab-ci.yml
+        - .gitlab-ci.yml
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
+backup:repo-to-minio:
+  image: alpine:3.20
+  stage: platform_backup
+  needs:
+    - job: terraform:outputs
+      artifacts: true
+    - job: platform:minio
+      optional: true
+  before_script:
+    - apk add --no-cache bash openssh-client rsync python3 coreutils tar gzip
+    - python3 CI/normalize_line_endings.py
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - cp "$PROXMOX_SSH_PRIVATE_KEY" ~/.ssh/terraform_proxmox
+    - chmod 600 ~/.ssh/terraform_proxmox
+    - cp "$SSH_KNOWN_HOSTS" ~/.ssh/known_hosts
+    - chmod 644 ~/.ssh/known_hosts
+    - export THEMEPARK_SSH_KEY_PATH="$HOME/.ssh/terraform_proxmox"
+  script:
+    - tar --exclude='.git' --exclude='Application/online-boutique/src' --exclude='Application/online-boutique/helm-chart' -czf "/tmp/themepark-repo-${CI_PIPELINE_ID}.tar.gz" .gitlab-ci.yml CI Infrastructure Application README.md || true
+    - bash CI/control_plane_rsync.sh "${TF_ROOT}/terraform-outputs.json" "/tmp/themepark-repo-${CI_PIPELINE_ID}.tar.gz" "/tmp/themepark-repo-${CI_PIPELINE_ID}.tar.gz"
+    - bash CI/control_plane_rsync.sh "${TF_ROOT}/terraform-outputs.json" "CI/backup_repo_to_minio_remote.sh" "/tmp/backup_repo_to_minio_remote.sh"
+    - MINIO_ROOT_PASSWORD_B64="$(printf '%s' "$MINIO_ROOT_PASSWORD" | base64 -w0)"
+    - |
+      bash CI/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" \
+        "sudo chmod +x /tmp/backup_repo_to_minio_remote.sh && sudo MINIO_ROOT_USER='${MINIO_ROOT_USER}' MINIO_ROOT_PASSWORD_B64='${MINIO_ROOT_PASSWORD_B64}' MINIO_REPO_BUCKET='${MINIO_REPO_BUCKET}' CI_COMMIT_SHORT_SHA='${CI_COMMIT_SHORT_SHA}' CI_PIPELINE_ID='${CI_PIPELINE_ID}' /tmp/backup_repo_to_minio_remote.sh /tmp/themepark-repo-${CI_PIPELINE_ID}.tar.gz"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      changes:
+        - Infrastructure/**/*
+        - Application/**/*
+        - CI/**/*
+        - .gitlab-ci.yml
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
+platform:velero:
+  image: alpine:3.20
+  stage: platform_backup
+  needs:
+    - job: terraform:outputs
+      artifacts: true
+    - job: platform:minio
+      optional: true
+  before_script:
+    - apk add --no-cache bash openssh-client rsync python3 coreutils
+    - python3 CI/normalize_line_endings.py
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - cp "$PROXMOX_SSH_PRIVATE_KEY" ~/.ssh/terraform_proxmox
+    - chmod 600 ~/.ssh/terraform_proxmox
+    - cp "$SSH_KNOWN_HOSTS" ~/.ssh/known_hosts
+    - chmod 644 ~/.ssh/known_hosts
+    - export THEMEPARK_SSH_KEY_PATH="$HOME/.ssh/terraform_proxmox"
+  script:
+    - bash CI/control_plane_rsync.sh "${TF_ROOT}/terraform-outputs.json" "CI/install_velero_remote.sh" "/tmp/install_velero_remote.sh"
+    - MINIO_ROOT_PASSWORD_B64="$(printf '%s' "$MINIO_ROOT_PASSWORD" | base64 -w0)"
+    - |
+      bash CI/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" \
+        "sudo chmod +x /tmp/install_velero_remote.sh && sudo MINIO_ROOT_USER='${MINIO_ROOT_USER}' MINIO_ROOT_PASSWORD_B64='${MINIO_ROOT_PASSWORD_B64}' VELERO_BUCKET='${VELERO_BUCKET}' VELERO_VERSION='${VELERO_VERSION}' VELERO_AWS_PLUGIN_VERSION='${VELERO_AWS_PLUGIN_VERSION}' VELERO_DAILY_SCHEDULE='${VELERO_DAILY_SCHEDULE}' VELERO_TTL='${VELERO_TTL}' CI_PIPELINE_ID='${CI_PIPELINE_ID}' /tmp/install_velero_remote.sh"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      changes:
+        - CI/install_velero_remote.sh
+        - Infrastructure/k8s/platform/minio/**/*
+        - Infrastructure/Proxmox/.gitlab-ci.yml
+        - .gitlab-ci.yml
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
+platform:tls-local-ca:
+  image: alpine:3.20
+  stage: platform_tls
+  needs:
+    - job: terraform:outputs
+      artifacts: true
+    - job: kubernetes:bootstrap
+      optional: true
+  before_script:
+    - apk add --no-cache bash openssh-client rsync python3 coreutils
+    - python3 CI/normalize_line_endings.py
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - cp "$PROXMOX_SSH_PRIVATE_KEY" ~/.ssh/terraform_proxmox
+    - chmod 600 ~/.ssh/terraform_proxmox
+    - cp "$SSH_KNOWN_HOSTS" ~/.ssh/known_hosts
+    - chmod 644 ~/.ssh/known_hosts
+    - export THEMEPARK_SSH_KEY_PATH="$HOME/.ssh/terraform_proxmox"
+  script:
+    - bash CI/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" "sudo mkdir -p /opt/themepark/platform/tls && sudo chown -R ${TF_VAR_ssh_user}:${TF_VAR_ssh_user} /opt/themepark/platform"
+    - bash CI/control_plane_rsync.sh "${TF_ROOT}/terraform-outputs.json" "Infrastructure/k8s/platform/tls/" "/opt/themepark/platform/tls/"
+    - bash CI/control_plane_rsync.sh "${TF_ROOT}/terraform-outputs.json" "CI/install_tls_remote.sh" "/tmp/install_tls_remote.sh"
+    - |
+      bash CI/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" \
+        "sudo chmod +x /tmp/install_tls_remote.sh && sudo CERT_MANAGER_VERSION='${CERT_MANAGER_VERSION}' /tmp/install_tls_remote.sh"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      changes:
+        - Infrastructure/k8s/platform/tls/**/*
+        - Infrastructure/k8s/apps/online-boutique/ingress-*.yaml
+        - CI/install_tls_remote.sh
+        - Infrastructure/Proxmox/.gitlab-ci.yml
+        - .gitlab-ci.yml
     - if: '$CI_PIPELINE_SOURCE == "web"'
 
 app:prepare-source:
@@ -358,8 +523,6 @@ app:deploy-dev:
   needs:
     - job: terraform:outputs
       artifacts: true
-    - job: kubernetes:bootstrap
-      artifacts: true
     - job: app:prepare-source
       artifacts: true
     - job: app:build-images
@@ -392,6 +555,61 @@ app:verify-dev:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "web"'
 
+app:deploy-staging:
+  extends: .deploy_online_boutique_template
+  stage: deploy_staging
+  environment:
+    name: staging
+  variables:
+    DEPLOY_ENV: "staging"
+  needs:
+    - job: terraform:outputs
+      artifacts: true
+    - job: app:verify-dev
+    - job: app:prepare-source
+      artifacts: true
+    - job: app:build-images
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      changes:
+        - Application/**/*
+        - Infrastructure/k8s/apps/online-boutique/**/*
+        - CI/deploy_online_boutique_remote.sh
+        - Infrastructure/Proxmox/.gitlab-ci.yml
+        - .gitlab-ci.yml
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
+app:verify-staging:
+  image: alpine:3.20
+  stage: verify_staging
+  needs:
+    - job: terraform:outputs
+      artifacts: true
+    - job: app:deploy-staging
+  before_script:
+    - apk add --no-cache bash openssh-client python3
+    - python3 CI/normalize_line_endings.py
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - cp "$PROXMOX_SSH_PRIVATE_KEY" ~/.ssh/terraform_proxmox
+    - chmod 600 ~/.ssh/terraform_proxmox
+    - cp "$SSH_KNOWN_HOSTS" ~/.ssh/known_hosts
+    - chmod 644 ~/.ssh/known_hosts
+    - export THEMEPARK_SSH_KEY_PATH="$HOME/.ssh/terraform_proxmox"
+  script:
+    - |
+      bash CI/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" \
+        "sudo kubectl rollout status deployment/frontend -n online-boutique-staging --timeout=300s && sudo kubectl -n online-boutique-staging run smoke-staging-${CI_PIPELINE_ID} --rm -i --restart=Never --image=curlimages/curl:8.9.1 -- curl -fsS http://frontend/ >/tmp/smoke-staging.html && sudo kubectl get pods -n online-boutique-staging -o wide"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      changes:
+        - Application/**/*
+        - Infrastructure/k8s/apps/online-boutique/**/*
+        - CI/deploy_online_boutique_remote.sh
+        - Infrastructure/Proxmox/.gitlab-ci.yml
+        - .gitlab-ci.yml
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
 app:deploy-prod:
   extends: .deploy_online_boutique_template
   stage: deploy_prod
@@ -402,7 +620,7 @@ app:deploy-prod:
   needs:
     - job: terraform:outputs
       artifacts: true
-    - job: app:verify-dev
+    - job: app:verify-staging
     - job: app:prepare-source
       artifacts: true
     - job: app:build-images
