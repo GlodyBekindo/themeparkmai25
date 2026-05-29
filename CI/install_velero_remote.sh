@@ -25,6 +25,17 @@ kubectl -n minio rollout status statefulset/minio --timeout=300s
 
 install_velero_cli() {
   local current=""
+  local version_without_v=""
+  local archive_name=""
+  local extracted_dir=""
+  local download_url=""
+  local tmpdir=""
+
+  version_without_v="${VELERO_VERSION#v}"
+  archive_name="velero-${VELERO_VERSION}-linux-amd64.tar.gz"
+  extracted_dir="velero-${VELERO_VERSION}-linux-amd64"
+  download_url="https://github.com/velero-io/velero/releases/download/${VELERO_VERSION}/${archive_name}"
+
   if command -v velero >/dev/null 2>&1; then
     current="$(velero version --client-only 2>/dev/null | awk '/Version:/ {print $2; exit}' || true)"
   fi
@@ -35,12 +46,27 @@ install_velero_cli() {
   fi
 
   echo "Installing Velero CLI ${VELERO_VERSION}..."
+  echo "Download URL: ${download_url}"
+
   tmpdir="$(mktemp -d)"
-  trap 'rm -rf "$tmpdir"' EXIT
-  curl -fsSL -o "$tmpdir/velero.tar.gz" \
-    "https://github.com/vmware-tanzu/velero/releases/download/${VELERO_VERSION}/velero-${VELERO_VERSION#v}-linux-amd64.tar.gz"
-  tar -xzf "$tmpdir/velero.tar.gz" -C "$tmpdir"
-  sudo install -m 0755 "$tmpdir/velero-${VELERO_VERSION#v}-linux-amd64/velero" /usr/local/bin/velero
+
+  curl -fL --retry 3 --retry-delay 5 -o "${tmpdir}/${archive_name}" "${download_url}"
+
+  tar -xzf "${tmpdir}/${archive_name}" -C "$tmpdir"
+
+  if [ ! -x "${tmpdir}/${extracted_dir}/velero" ]; then
+    echo "ERROR: Velero binary not found after extraction."
+    echo "Expected path: ${tmpdir}/${extracted_dir}/velero"
+    echo "Archive content:"
+    tar -tzf "${tmpdir}/${archive_name}" || true
+    rm -rf "$tmpdir"
+    exit 1
+  fi
+
+  sudo install -m 0755 "${tmpdir}/${extracted_dir}/velero" /usr/local/bin/velero
+  rm -rf "$tmpdir"
+
+  velero version --client-only
 }
 
 install_velero_cli
@@ -50,9 +76,11 @@ cat >/tmp/velero-credentials <<EOF_CREDS
 aws_access_key_id=${MINIO_ROOT_USER}
 aws_secret_access_key=${MINIO_ROOT_PASSWORD}
 EOF_CREDS
+
 chmod 600 /tmp/velero-credentials
 
 echo "Installing/updating Velero server with MinIO S3 backend..."
+
 velero install \
   --namespace velero \
   --provider aws \
@@ -81,6 +109,7 @@ velero schedule create themepark-daily \
   --default-volumes-to-fs-backup
 
 INITIAL_BACKUP="themepark-bootstrap-${CI_PIPELINE_ID:-manual}"
+
 if ! velero backup get "$INITIAL_BACKUP" >/dev/null 2>&1; then
   velero backup create "$INITIAL_BACKUP" --from-schedule themepark-daily --wait
 fi
