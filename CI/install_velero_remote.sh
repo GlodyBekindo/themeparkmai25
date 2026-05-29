@@ -25,13 +25,11 @@ kubectl -n minio rollout status statefulset/minio --timeout=300s
 
 install_velero_cli() {
   local current=""
-  local version_without_v=""
   local archive_name=""
   local extracted_dir=""
   local download_url=""
   local tmpdir=""
 
-  version_without_v="${VELERO_VERSION#v}"
   archive_name="velero-${VELERO_VERSION}-linux-amd64.tar.gz"
   extracted_dir="velero-${VELERO_VERSION}-linux-amd64"
   download_url="https://github.com/velero-io/velero/releases/download/${VELERO_VERSION}/${archive_name}"
@@ -42,6 +40,7 @@ install_velero_cli() {
 
   if [ "$current" = "$VELERO_VERSION" ]; then
     echo "Velero CLI ${VELERO_VERSION} already installed."
+    velero version --client-only
     return
   fi
 
@@ -51,7 +50,6 @@ install_velero_cli() {
   tmpdir="$(mktemp -d)"
 
   curl -fL --retry 3 --retry-delay 5 -o "${tmpdir}/${archive_name}" "${download_url}"
-
   tar -xzf "${tmpdir}/${archive_name}" -C "$tmpdir"
 
   if [ ! -x "${tmpdir}/${extracted_dir}/velero" ]; then
@@ -69,6 +67,45 @@ install_velero_cli() {
   velero version --client-only
 }
 
+wait_for_velero_crds() {
+  echo "Waiting for Velero CRDs to be established..."
+
+  local crds=(
+    backuprepositories.velero.io
+    backups.velero.io
+    backupstoragelocations.velero.io
+    deletebackuprequests.velero.io
+    downloadrequests.velero.io
+    podvolumebackups.velero.io
+    podvolumerestores.velero.io
+    restores.velero.io
+    schedules.velero.io
+    serverstatusrequests.velero.io
+    volumesnapshotlocations.velero.io
+    datadownloads.velero.io
+    datauploads.velero.io
+  )
+
+  for crd in "${crds[@]}"; do
+    kubectl wait --for=condition=Established "crd/${crd}" --timeout=180s
+  done
+
+  echo "Refreshing Kubernetes API discovery for velero.io..."
+  for i in $(seq 1 30); do
+    if kubectl api-resources --api-group=velero.io | grep -q "backupstoragelocations"; then
+      echo "Velero API resources are available."
+      return 0
+    fi
+    echo "Velero API discovery not ready yet. Retry ${i}/30..."
+    sleep 2
+  done
+
+  echo "ERROR: Kubernetes API discovery does not expose velero.io resources yet."
+  kubectl get crd | grep velero || true
+  kubectl api-resources --api-group=velero.io || true
+  exit 1
+}
+
 install_velero_cli
 
 cat >/tmp/velero-credentials <<EOF_CREDS
@@ -79,7 +116,14 @@ EOF_CREDS
 
 chmod 600 /tmp/velero-credentials
 
-echo "Installing/updating Velero server with MinIO S3 backend..."
+echo "Step 1/3 - Installing/updating Velero CRDs only..."
+velero install \
+  --crds-only \
+  --dry-run -o yaml | kubectl apply -f -
+
+wait_for_velero_crds
+
+echo "Step 2/3 - Installing/updating Velero server with MinIO S3 backend..."
 
 velero install \
   --namespace velero \
@@ -96,6 +140,8 @@ velero install \
 
 kubectl -n velero rollout status deployment/velero --timeout=300s
 kubectl -n velero rollout status daemonset/node-agent --timeout=300s
+
+echo "Step 3/3 - Creating/updating Velero daily schedule..."
 
 if velero schedule get themepark-daily >/dev/null 2>&1; then
   velero schedule delete themepark-daily --confirm
