@@ -24,6 +24,7 @@ stages:
   - verify_staging
   - deploy_prod
   - verify_prod
+  - publish_prod
   - optional_monitoring
 
 variables:
@@ -653,6 +654,35 @@ app:verify-prod:
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "web"'
+
+platform:cloudflare-tunnel:
+  image: alpine:3.20
+  stage: publish_prod
+  needs:
+    - job: terraform:outputs
+      artifacts: true
+    - job: app:verify-prod
+  before_script:
+    - apk add --no-cache bash openssh-client rsync python3 coreutils
+    - python3 CI/normalize_line_endings.py
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - cp "$PROXMOX_SSH_PRIVATE_KEY" ~/.ssh/terraform_proxmox
+    - chmod 600 ~/.ssh/terraform_proxmox
+    - cp "$SSH_KNOWN_HOSTS" ~/.ssh/known_hosts
+    - chmod 644 ~/.ssh/known_hosts
+    - export THEMEPARK_SSH_KEY_PATH="$HOME/.ssh/terraform_proxmox"
+  script:
+    - bash CI/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" "sudo mkdir -p /opt/themepark/platform/cloudflare-tunnel && sudo chown -R ${TF_VAR_ssh_user}:${TF_VAR_ssh_user} /opt/themepark/platform"
+    - bash CI/control_plane_rsync.sh "${TF_ROOT}/terraform-outputs.json" "Infrastructure/k8s/platform/cloudflare-tunnel/" "/opt/themepark/platform/cloudflare-tunnel/"
+    - bash CI/control_plane_rsync.sh "${TF_ROOT}/terraform-outputs.json" "CI/install_cloudflare_tunnel_remote.sh" "/tmp/install_cloudflare_tunnel_remote.sh"
+    - CLOUDFLARE_TUNNEL_TOKEN_B64="$(printf '%s' "$CLOUDFLARE_TUNNEL_TOKEN" | base64 -w0)"
+    - |
+      bash CI/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" \
+        "sudo chmod +x /tmp/install_cloudflare_tunnel_remote.sh && sudo CLOUDFLARE_TUNNEL_TOKEN_B64='${CLOUDFLARE_TUNNEL_TOKEN_B64}' /tmp/install_cloudflare_tunnel_remote.sh"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CLOUDFLARE_TUNNEL_TOKEN'
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CLOUDFLARE_TUNNEL_TOKEN'
 
 monitoring:install:
   image: python:3.12-alpine
