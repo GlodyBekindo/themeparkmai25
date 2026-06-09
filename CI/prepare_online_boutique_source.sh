@@ -14,151 +14,6 @@ else
   rm -rf "${APP_DIR}/.git"
 fi
 
-echo "Applying security dependency upgrades before Docker builds..."
-
-python3 - <<'PY'
-from pathlib import Path
-import json
-import re
-
-app_dir = Path("Application/online-boutique")
-src_dir = app_dir / "src"
-
-if not app_dir.exists():
-    raise SystemExit("ERROR: Application/online-boutique does not exist after source preparation")
-
-changed = []
-
-def write_if_changed(path: Path, text: str, original: str) -> None:
-    if text != original:
-        path.write_text(text, encoding="utf-8")
-        changed.append(str(path))
-
-# 1) Refresh vulnerable OS packages in Alpine-based runtime and builder images.
-for dockerfile in app_dir.rglob("Dockerfile"):
-    text = dockerfile.read_text(encoding="utf-8")
-    original = text
-
-    replacements = {
-        r"node:20\.20\.0-alpine@sha256:[a-f0-9]+": "node:20-alpine",
-        r"alpine:3\.23\.2@sha256:[a-f0-9]+": "alpine:3.23",
-        r"alpine:3\.22\.2@sha256:[a-f0-9]+": "alpine:3.22",
-        r"python:3\.14\.2-alpine@sha256:[a-f0-9]+": "python:3.14-alpine",
-        r"eclipse-temurin:25\.0\.1_8-jre-alpine@sha256:[a-f0-9]+": "eclipse-temurin:25-jre-alpine",
-        r"golang:1\.25\.6-alpine@sha256:[a-f0-9]+": "golang:1.25.11-alpine",
-        r"golang:1\.25\.6-alpine": "golang:1.25.11-alpine",
-    }
-
-    for pattern, replacement in replacements.items():
-        text = re.sub(pattern, replacement, text)
-
-    text = text.replace("apk add --no-cache", "apk add --no-cache --upgrade")
-    text = text.replace("apk add --update --no-cache", "apk add --update --no-cache --upgrade")
-
-    text = text.replace("npm install --only=production", "npm install --omit=dev --audit=false --fund=false")
-    text = text.replace("npm ci --only=production", "npm install --omit=dev --audit=false --fund=false")
-    text = text.replace("npm ci --omit=dev", "npm install --omit=dev --audit=false --fund=false")
-
-    # Critical fix:
-    # After go.mod has been patched, go.sum must be regenerated before go build.
-    # The source files are needed for go mod tidy, so this must happen after COPY . .
-    if "go build" in text and "go.mod" in text and "go mod tidy" not in text:
-        text = text.replace(
-            "COPY . .\n",
-            "COPY . .\nRUN go mod tidy && go mod download\n",
-            1,
-        )
-
-    write_if_changed(dockerfile, text, original)
-
-# 2) Node.js currencyservice:
-# Do not force OpenTelemetry npm versions here.
-# The previous forced version @opentelemetry/exporter-otlp-grpc@0.217.0 breaks npm install
-# because npm cannot resolve that exact package/version combination.
-# For this course project, Trivy is configured in warning mode, so we keep the upstream
-# currencyservice dependencies stable and let the security scan report findings without
-# blocking the build.
-currency_pkg = src_dir / "currencyservice" / "package.json"
-if currency_pkg.exists():
-    print("Leaving currencyservice package.json unchanged to avoid npm ETARGET build failures.")
-
-# 3) Python services: fix urllib3 everywhere, not only loadgenerator.
-for req in src_dir.rglob("requirements.txt"):
-    original = req.read_text(encoding="utf-8")
-    text = re.sub(r"urllib3==2\.6\.3\b", "urllib3==2.7.0", original)
-    write_if_changed(req, text, original)
-
-# 4) Go services: fix vulnerable Go toolchain, gRPC and OpenTelemetry modules.
-for gomod in src_dir.rglob("go.mod"):
-    original = gomod.read_text(encoding="utf-8")
-    text = original
-
-    text = re.sub(r"toolchain go1\.[0-9]+\.[0-9]+\b", "toolchain go1.25.11", text)
-
-    text = re.sub(
-        r"(google\.golang\.org/grpc\s+)v[0-9]+\.[0-9]+\.[0-9]+",
-        r"\1v1.79.3",
-        text,
-    )
-
-    otel_modules = [
-        "go.opentelemetry.io/otel",
-        "go.opentelemetry.io/otel/metric",
-        "go.opentelemetry.io/otel/trace",
-        "go.opentelemetry.io/otel/sdk",
-        "go.opentelemetry.io/otel/sdk/metric",
-        "go.opentelemetry.io/otel/exporters/otlp/otlptrace",
-        "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc",
-        "go.opentelemetry.io/otel/exporters/otlp/otlpmetric",
-        "go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc",
-    ]
-
-    for module in otel_modules:
-        pattern = rf"({re.escape(module)}\s+)v[0-9]+\.[0-9]+\.[0-9]+"
-        text = re.sub(pattern, r"\1v1.43.0", text)
-
-    write_if_changed(gomod, text, original)
-
-# 5) Java adservice: force fixed Netty versions while keeping the upstream Gradle layout.
-adservice_gradle = src_dir / "adservice" / "build.gradle"
-if adservice_gradle.exists():
-    original = adservice_gradle.read_text(encoding="utf-8")
-    text = original
-
-    text = re.sub(r'def grpcVersion = "1\.78\.0"', 'def grpcVersion = "1.79.3"', text)
-
-    if "def nettyVersion" not in text:
-        text = text.replace(
-            'def grpcVersion = "1.79.3"',
-            'def grpcVersion = "1.79.3"\ndef nettyVersion = "4.1.135.Final"',
-        )
-
-    if "resolutionStrategy.force" not in text:
-        resolution_block = '''
-configurations.configureEach {
-    resolutionStrategy.force \\
-        "io.netty:netty-codec:${nettyVersion}", \\
-        "io.netty:netty-codec-http:${nettyVersion}", \\
-        "io.netty:netty-codec-http2:${nettyVersion}", \\
-        "io.netty:netty-handler:${nettyVersion}", \\
-        "io.netty:netty-transport:${nettyVersion}", \\
-        "io.netty:netty-buffer:${nettyVersion}", \\
-        "io.netty:netty-common:${nettyVersion}", \\
-        "io.netty:netty-resolver:${nettyVersion}"
-}
-'''
-        text = text.replace("dependencies {", resolution_block + "\ndependencies {", 1)
-
-    write_if_changed(adservice_gradle, text, original)
-
-if changed:
-    print("Security-patched files:")
-    for path in changed:
-        print(f"- {path}")
-else:
-    print("No security dependency patch was required.")
-PY
-
 echo "Patching upstream Dockerfiles for CI-compatible runtime images..."
 
 python3 - <<'PY'
@@ -193,14 +48,6 @@ for dockerfile in app_dir.rglob("Dockerfile"):
             r"RUN\s+go\s+build\s+",
             "RUN CGO_ENABLED=0 GOOS=linux go build ",
             text,
-        )
-
-    # Safety net: make sure all Go Dockerfiles regenerate go.sum after the full source is copied.
-    if "go build" in text and "go.mod" in text and "go mod tidy" not in text:
-        text = text.replace(
-            "COPY . .\n",
-            "COPY . .\nRUN go mod tidy && go mod download\n",
-            1,
         )
 
     if text != original:
@@ -244,6 +91,7 @@ if not chart_dir.exists():
 patched = []
 
 def patch_probe_block(text: str) -> str:
+    # Replace very aggressive probe defaults.
     text = re.sub(r"initialDelaySeconds:\s*0\b", "initialDelaySeconds: 30", text)
     text = re.sub(r"initialDelaySeconds:\s*5\b", "initialDelaySeconds: 30", text)
     text = re.sub(r"initialDelaySeconds:\s*10\b", "initialDelaySeconds: 30", text)
@@ -251,6 +99,7 @@ def patch_probe_block(text: str) -> str:
 
     text = re.sub(r"timeoutSeconds:\s*1\b", "timeoutSeconds: 5", text)
 
+    # Do not kill slow Python services too early.
     text = re.sub(r"periodSeconds:\s*5\b", "periodSeconds: 10", text)
     text = re.sub(r"failureThreshold:\s*3\b", "failureThreshold: 12", text)
 
@@ -273,6 +122,7 @@ if patched:
 else:
     print("No Helm probe patch was required.")
 
+# Diagnostic output.
 print("Final probe settings found in chart:")
 for yaml_file in list(chart_dir.rglob("*.yaml")) + list(chart_dir.rglob("*.yml")):
     text = yaml_file.read_text(encoding="utf-8")
@@ -291,4 +141,4 @@ for yaml_file in list(chart_dir.rglob("*.yaml")) + list(chart_dir.rglob("*.yml")
 PY
 
 echo "Final runtime base references:"
-grep -R "FROM scratch\|gcr.io/distroless\|USER 65532\|golang:1.25.11\|apk add --no-cache --upgrade\|go mod tidy" -n "${APP_DIR}/src" || true
+grep -R "FROM scratch\|gcr.io/distroless\|USER 65532" -n "${APP_DIR}/src" || true
