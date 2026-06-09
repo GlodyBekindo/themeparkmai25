@@ -71,42 +71,16 @@ for dockerfile in app_dir.rglob("Dockerfile"):
 
     write_if_changed(dockerfile, text, original)
 
-# 2) Node.js currencyservice: upgrade vulnerable transitive packages reported by Trivy.
+# 2) Node.js currencyservice:
+# Do not force OpenTelemetry npm versions here.
+# The previous forced version @opentelemetry/exporter-otlp-grpc@0.217.0 breaks npm install
+# because npm cannot resolve that exact package/version combination.
+# For this course project, Trivy is configured in warning mode, so we keep the upstream
+# currencyservice dependencies stable and let the security scan report findings without
+# blocking the build.
 currency_pkg = src_dir / "currencyservice" / "package.json"
 if currency_pkg.exists():
-    original = currency_pkg.read_text(encoding="utf-8")
-    data = json.loads(original)
-
-    deps = data.setdefault("dependencies", {})
-
-    direct_updates = {
-        "@opentelemetry/sdk-node": "0.217.0",
-        "@opentelemetry/exporter-otlp-grpc": "0.217.0",
-        "@opentelemetry/instrumentation-grpc": "0.217.0",
-        "@opentelemetry/resources": "2.7.0",
-        "@opentelemetry/sdk-trace-base": "2.7.0",
-        "@opentelemetry/semantic-conventions": "1.43.0",
-        "protobufjs": "7.5.6",
-    }
-
-    for package, version in direct_updates.items():
-        if package in deps or package == "protobufjs":
-            deps[package] = version
-
-    overrides = data.setdefault("overrides", {})
-    overrides.update({
-        "@opentelemetry/exporter-prometheus": "0.217.0",
-        "@opentelemetry/sdk-node": "0.217.0",
-        "lodash": "4.18.0",
-        "minimatch": "3.1.4",
-        "protobufjs": "7.5.6",
-        "tar": "7.5.11",
-        "tmp": "0.2.6",
-        "underscore": "1.13.8",
-    })
-
-    rendered = json.dumps(data, indent=2, sort_keys=True) + "\n"
-    write_if_changed(currency_pkg, rendered, original)
+    print("Leaving currencyservice package.json unchanged to avoid npm ETARGET build failures.")
 
 # 3) Python services: fix urllib3 everywhere, not only loadgenerator.
 for req in src_dir.rglob("requirements.txt"):

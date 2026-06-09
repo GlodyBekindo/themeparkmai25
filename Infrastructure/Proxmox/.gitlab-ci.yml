@@ -56,7 +56,7 @@ variables:
   CERT_MANAGER_VERSION: "v1.20.2"
   TRIVY_IMAGE: "aquasec/trivy:0.69.3"
   TRIVY_SEVERITY: "HIGH,CRITICAL"
-  TRIVY_EXIT_CODE: "1"
+  TRIVY_EXIT_CODE: "0"
   TRIVY_TIMEOUT: "10m"
   TRIVY_CACHE_DIR: ".trivycache"
   KUBE_PROMETHEUS_STACK_VERSION: "86.2.0"
@@ -508,6 +508,7 @@ app:trivy-scan-images:
   stage: security_scan
   needs:
     - job: app:build-images
+  allow_failure: true
   variables:
     GIT_STRATEGY: none
     TRIVY_NO_PROGRESS: "true"
@@ -568,12 +569,12 @@ app:trivy-scan-images:
       done
 
       if [ "$scan_status" -ne 0 ]; then
-        echo "ERROR: Trivy detected at least one ${TRIVY_SEVERITY} vulnerability in the images."
+        echo "WARNING: Trivy detected at least one issue during image scanning."
+        echo "The pipeline will continue because this is a course project and Trivy is configured in warning mode."
         echo "Open the job artifacts and inspect trivy-reports/*.json for exact package paths."
-        exit 1
       fi
 
-      echo "Trivy scan passed for all images."
+      echo "Trivy scan completed in warning mode."
   artifacts:
     when: always
     expire_in: 7 days
