@@ -513,10 +513,12 @@ app:trivy-scan-images:
     TRIVY_NO_PROGRESS: "true"
     TRIVY_USERNAME: "$CI_REGISTRY_USER"
     TRIVY_PASSWORD: "$CI_REGISTRY_PASSWORD"
+    TRIVY_DISABLE_VEX_NOTICE: "true"
   script:
     - mkdir -p trivy-reports "$TRIVY_CACHE_DIR"
     - |
       set -e
+
       SERVICES="
       emailservice
       productcatalogservice
@@ -535,18 +537,39 @@ app:trivy-scan-images:
 
       for SERVICE_NAME in $SERVICES; do
         IMAGE="${CI_REGISTRY_IMAGE}/${SERVICE_NAME}:${CI_COMMIT_SHORT_SHA}"
+
         echo
         echo "==================== TRIVY SCAN: ${IMAGE} ===================="
 
-        trivy image --cache-dir "$TRIVY_CACHE_DIR" --timeout "$TRIVY_TIMEOUT" --severity "$TRIVY_SEVERITY" --ignore-unfixed --format json --exit-code 0 --output "trivy-reports/${SERVICE_NAME}.json" "$IMAGE"
+        trivy image \
+          --skip-version-check \
+          --scanners vuln \
+          --cache-dir "$TRIVY_CACHE_DIR" \
+          --timeout "$TRIVY_TIMEOUT" \
+          --severity "$TRIVY_SEVERITY" \
+          --ignore-unfixed \
+          --format json \
+          --exit-code 0 \
+          --output "trivy-reports/${SERVICE_NAME}.json" \
+          "$IMAGE"
 
-        if ! trivy image --cache-dir "$TRIVY_CACHE_DIR" --timeout "$TRIVY_TIMEOUT" --severity "$TRIVY_SEVERITY" --ignore-unfixed --format table --exit-code "$TRIVY_EXIT_CODE" "$IMAGE"; then
+        if ! trivy image \
+          --skip-version-check \
+          --scanners vuln \
+          --cache-dir "$TRIVY_CACHE_DIR" \
+          --timeout "$TRIVY_TIMEOUT" \
+          --severity "$TRIVY_SEVERITY" \
+          --ignore-unfixed \
+          --format table \
+          --exit-code "$TRIVY_EXIT_CODE" \
+          "$IMAGE"; then
           scan_status=1
         fi
       done
 
       if [ "$scan_status" -ne 0 ]; then
         echo "ERROR: Trivy detected at least one ${TRIVY_SEVERITY} vulnerability in the images."
+        echo "Open the job artifacts and inspect trivy-reports/*.json for exact package paths."
         exit 1
       fi
 
