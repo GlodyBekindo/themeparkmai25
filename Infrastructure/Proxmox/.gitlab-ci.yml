@@ -1,5 +1,6 @@
 workflow:
   rules:
+    - if: '$APP_PIPELINE_TRIGGER == "true"'
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "web"'
@@ -155,6 +156,8 @@ proxmox:prepare:
       EOF_INVENTORY
     - ansible-playbook -i Infrastructure/ansible/inventory/proxmox-ci.ini Infrastructure/ansible/playbooks/10_proxmox_prepare.yml
   rules:
+    - if: '$APP_PIPELINE_TRIGGER == "true"'
+      when: never
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
       changes:
         - Infrastructure/ansible/playbooks/10_proxmox_prepare.yml
@@ -179,6 +182,8 @@ terraform:plan:
       - ${TF_ROOT}/tfplan
       - ${TF_ROOT}/tfplan.txt
   rules:
+    - if: '$APP_PIPELINE_TRIGGER == "true"'
+      when: never
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
       changes:
         - Infrastructure/Proxmox/**/*
@@ -205,6 +210,8 @@ terraform:apply:
         echo "No tfplan artifact found; skipping apply."
       fi
   rules:
+    - if: '$APP_PIPELINE_TRIGGER == "true"'
+      when: never
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
       changes:
         - Infrastructure/Proxmox/**/*
@@ -229,6 +236,7 @@ terraform:outputs:
       - ${TF_ROOT}/terraform-outputs.json
       - ${K8S_INVENTORY}
   rules:
+    - if: '$APP_PIPELINE_TRIGGER == "true"'
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
       changes:
         - Infrastructure/Proxmox/**/*
@@ -278,6 +286,8 @@ kubernetes:bootstrap:
     paths:
       - ${K8S_INVENTORY}
   rules:
+    - if: '$APP_PIPELINE_TRIGGER == "true"'
+      when: never
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
       changes:
         - Infrastructure/Proxmox/**/*
@@ -315,6 +325,8 @@ platform:minio:
       bash CI/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" \
         "sudo chmod +x /tmp/install_minio_remote.sh && sudo MINIO_ROOT_USER='${MINIO_ROOT_USER}' MINIO_ROOT_PASSWORD_B64='${MINIO_ROOT_PASSWORD_B64}' MINIO_REPO_BUCKET='${MINIO_REPO_BUCKET}' VELERO_BUCKET='${VELERO_BUCKET}' CI_PIPELINE_ID='${CI_PIPELINE_ID}' /tmp/install_minio_remote.sh"
   rules:
+    - if: '$APP_PIPELINE_TRIGGER == "true"'
+      when: never
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
       changes:
         - Infrastructure/k8s/platform/minio/**/*
@@ -350,6 +362,8 @@ backup:repo-to-minio:
       bash CI/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" \
         "sudo chmod +x /tmp/backup_repo_to_minio_remote.sh && sudo MINIO_ROOT_USER='${MINIO_ROOT_USER}' MINIO_ROOT_PASSWORD_B64='${MINIO_ROOT_PASSWORD_B64}' MINIO_REPO_BUCKET='${MINIO_REPO_BUCKET}' CI_COMMIT_SHORT_SHA='${CI_COMMIT_SHORT_SHA}' CI_PIPELINE_ID='${CI_PIPELINE_ID}' /tmp/backup_repo_to_minio_remote.sh /tmp/themepark-repo-${CI_PIPELINE_ID}.tar.gz"
   rules:
+    - if: '$APP_PIPELINE_TRIGGER == "true"'
+      when: never
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
       changes:
         - Infrastructure/**/*
@@ -383,6 +397,8 @@ platform:velero:
       bash CI/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" \
         "sudo chmod +x /tmp/install_velero_remote.sh && sudo MINIO_ROOT_USER='${MINIO_ROOT_USER}' MINIO_ROOT_PASSWORD_B64='${MINIO_ROOT_PASSWORD_B64}' VELERO_BUCKET='${VELERO_BUCKET}' VELERO_VERSION='${VELERO_VERSION}' VELERO_AWS_PLUGIN_VERSION='${VELERO_AWS_PLUGIN_VERSION}' VELERO_DAILY_SCHEDULE='${VELERO_DAILY_SCHEDULE}' VELERO_TTL='${VELERO_TTL}' CI_PIPELINE_ID='${CI_PIPELINE_ID}' /tmp/install_velero_remote.sh"
   rules:
+    - if: '$APP_PIPELINE_TRIGGER == "true"'
+      when: never
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
       changes:
         - CI/install_velero_remote.sh
@@ -417,6 +433,8 @@ platform:tls-local-ca:
       bash CI/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" \
         "sudo chmod +x /tmp/install_tls_remote.sh && sudo CERT_MANAGER_VERSION='${CERT_MANAGER_VERSION}' /tmp/install_tls_remote.sh"
   rules:
+    - if: '$APP_PIPELINE_TRIGGER == "true"'
+      when: never
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
       changes:
         - Infrastructure/k8s/platform/tls/**/*
@@ -437,9 +455,13 @@ app:prepare-source:
   artifacts:
     when: always
     expire_in: 1 day
+    reports:
+      dotenv: app-source.env
     paths:
       - Application/online-boutique/
+      - app-source.env
   rules:
+    - if: '$APP_PIPELINE_TRIGGER == "true"'
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "web"'
 
@@ -458,6 +480,8 @@ app:build-images:
       {"auths":{"${CI_REGISTRY}":{"username":"${CI_REGISTRY_USER}","password":"${CI_REGISTRY_PASSWORD}"}}}
       EOF_DOCKER
   script:
+    - source app-source.env
+    - echo "Building application images with tag: ${APP_IMAGE_TAG}"
     - |
       set -e
 
@@ -486,7 +510,7 @@ app:build-images:
         /kaniko/executor \
           --context "${CI_PROJECT_DIR}/${APP_ROOT}/${SERVICE_CONTEXT}" \
           --dockerfile "${CI_PROJECT_DIR}/${APP_ROOT}/${SERVICE_CONTEXT}/${DOCKERFILE_NAME}" \
-          --destination "${CI_REGISTRY_IMAGE}/${SERVICE_NAME}:${CI_COMMIT_SHORT_SHA}" \
+          --destination "${CI_REGISTRY_IMAGE}/${SERVICE_NAME}:${APP_IMAGE_TAG}" \
           --build-arg "TARGETOS=linux" \
           --build-arg "TARGETARCH=amd64" \
           --build-arg "TARGETPLATFORM=linux/amd64" \
@@ -498,6 +522,7 @@ app:build-images:
           --snapshot-mode=redo
       done
   rules:
+    - if: '$APP_PIPELINE_TRIGGER == "true"'
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "web"'
 
@@ -507,6 +532,8 @@ app:trivy-scan-images:
     entrypoint: [""]
   stage: security_scan
   needs:
+    - job: app:prepare-source
+      artifacts: true
     - job: app:build-images
   allow_failure: true
   variables:
@@ -516,6 +543,8 @@ app:trivy-scan-images:
     TRIVY_PASSWORD: "$CI_REGISTRY_PASSWORD"
     TRIVY_DISABLE_VEX_NOTICE: "true"
   script:
+    - . app-source.env
+    - echo "Scanning application images with tag: ${APP_IMAGE_TAG}"
     - mkdir -p trivy-reports "$TRIVY_CACHE_DIR"
     - |
       set +e
@@ -535,7 +564,7 @@ app:trivy-scan-images:
       "
 
       for SERVICE_NAME in $SERVICES; do
-        IMAGE="${CI_REGISTRY_IMAGE}/${SERVICE_NAME}:${CI_COMMIT_SHORT_SHA}"
+        IMAGE="${CI_REGISTRY_IMAGE}/${SERVICE_NAME}:${APP_IMAGE_TAG}"
 
         echo
         echo "==================== TRIVY SCAN: ${IMAGE} ===================="
@@ -582,6 +611,7 @@ app:trivy-scan-images:
     paths:
       - .trivycache/
   rules:
+    - if: '$APP_PIPELINE_TRIGGER == "true"'
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "web"'
 
@@ -598,6 +628,7 @@ app:trivy-scan-images:
     - chmod 644 ~/.ssh/known_hosts
     - export THEMEPARK_SSH_KEY_PATH="$HOME/.ssh/terraform_proxmox"
   script:
+    - . app-source.env
     - bash CI/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" "sudo mkdir -p /opt/themepark/online-boutique /opt/themepark/online-boutique-values && sudo chown -R ${TF_VAR_ssh_user}:${TF_VAR_ssh_user} /opt/themepark"
     - bash CI/control_plane_rsync.sh "${TF_ROOT}/terraform-outputs.json" "Application/online-boutique/" "/opt/themepark/online-boutique/"
     - bash CI/control_plane_rsync.sh "${TF_ROOT}/terraform-outputs.json" "Infrastructure/k8s/apps/online-boutique/" "/opt/themepark/online-boutique-values/"
@@ -605,7 +636,7 @@ app:trivy-scan-images:
     - REGISTRY_PASSWORD_B64="$(printf '%s' "$CI_REGISTRY_PASSWORD" | base64 -w0)"
     - |
       bash CI/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" \
-        "sudo chmod +x /tmp/deploy_online_boutique_remote.sh && sudo DEPLOY_ENV='${DEPLOY_ENV}' CI_REGISTRY='${CI_REGISTRY}' CI_REGISTRY_USER='${CI_REGISTRY_USER}' REGISTRY_PASSWORD_B64='${REGISTRY_PASSWORD_B64}' CI_REGISTRY_IMAGE='${CI_REGISTRY_IMAGE}' CI_COMMIT_SHORT_SHA='${CI_COMMIT_SHORT_SHA}' /tmp/deploy_online_boutique_remote.sh"
+        "sudo chmod +x /tmp/deploy_online_boutique_remote.sh && sudo DEPLOY_ENV='${DEPLOY_ENV}' CI_REGISTRY='${CI_REGISTRY}' CI_REGISTRY_USER='${CI_REGISTRY_USER}' REGISTRY_PASSWORD_B64='${REGISTRY_PASSWORD_B64}' CI_REGISTRY_IMAGE='${CI_REGISTRY_IMAGE}' APP_IMAGE_TAG='${APP_IMAGE_TAG}' /tmp/deploy_online_boutique_remote.sh"
 
 app:deploy-dev:
   extends: .deploy_online_boutique_template
@@ -621,6 +652,7 @@ app:deploy-dev:
       artifacts: true
     - job: app:build-images
   rules:
+    - if: '$APP_PIPELINE_TRIGGER == "true"'
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "web"'
 
@@ -646,6 +678,7 @@ app:verify-dev:
       bash CI/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" \
         "sudo kubectl rollout status deployment/frontend -n online-boutique-dev --timeout=300s && sudo kubectl -n online-boutique-dev run smoke-dev-${CI_PIPELINE_ID} --rm -i --restart=Never --image=curlimages/curl:8.9.1 -- curl -fsS http://frontend/ >/tmp/smoke-dev.html && sudo kubectl get pods -n online-boutique-dev -o wide"
   rules:
+    - if: '$APP_PIPELINE_TRIGGER == "true"'
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "web"'
 
@@ -664,6 +697,8 @@ app:deploy-staging:
       artifacts: true
     - job: app:build-images
   rules:
+    - if: '$APP_PIPELINE_TRIGGER == "true"'
+      when: never
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
       changes:
         - Application/**/*
@@ -695,6 +730,8 @@ app:verify-staging:
       bash CI/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" \
         "sudo kubectl rollout status deployment/frontend -n online-boutique-staging --timeout=300s && sudo kubectl -n online-boutique-staging run smoke-staging-${CI_PIPELINE_ID} --rm -i --restart=Never --image=curlimages/curl:8.9.1 -- curl -fsS http://frontend/ >/tmp/smoke-staging.html && sudo kubectl get pods -n online-boutique-staging -o wide"
   rules:
+    - if: '$APP_PIPELINE_TRIGGER == "true"'
+      when: never
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
       changes:
         - Application/**/*
@@ -720,6 +757,8 @@ app:deploy-prod:
     - job: app:build-images
   when: manual
   rules:
+    - if: '$APP_PIPELINE_TRIGGER == "true"'
+      when: never
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "web"'
 
@@ -745,6 +784,8 @@ app:verify-prod:
       bash CI/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" \
         "sudo kubectl rollout status deployment/frontend -n online-boutique-prod --timeout=300s && sudo kubectl -n online-boutique-prod run smoke-prod-${CI_PIPELINE_ID} --rm -i --restart=Never --image=curlimages/curl:8.9.1 -- curl -fsS http://frontend/ >/tmp/smoke-prod.html && sudo kubectl get pods -n online-boutique-prod -o wide"
   rules:
+    - if: '$APP_PIPELINE_TRIGGER == "true"'
+      when: never
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "web"'
 
@@ -774,6 +815,8 @@ platform:cloudflare-tunnel:
       bash CI/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" \
         "sudo chmod +x /tmp/install_cloudflare_tunnel_remote.sh && sudo CLOUDFLARE_TUNNEL_TOKEN_B64='${CLOUDFLARE_TUNNEL_TOKEN_B64}' /tmp/install_cloudflare_tunnel_remote.sh"
   rules:
+    - if: '$APP_PIPELINE_TRIGGER == "true"'
+      when: never
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CLOUDFLARE_TUNNEL_TOKEN'
     - if: '$CI_PIPELINE_SOURCE == "web" && $CLOUDFLARE_TUNNEL_TOKEN'
 
@@ -817,6 +860,8 @@ platform:quick-tunnels:
       - quick-tunnel-urls.env
       - quick-tunnel-urls.txt
   rules:
+    - if: '$APP_PIPELINE_TRIGGER == "true"'
+      when: never
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "web"'
 
@@ -844,5 +889,7 @@ monitoring:install:
   when: manual
   allow_failure: true
   rules:
+    - if: '$APP_PIPELINE_TRIGGER == "true"'
+      when: never
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "web"'

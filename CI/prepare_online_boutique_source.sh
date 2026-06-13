@@ -2,17 +2,42 @@
 set -euo pipefail
 
 APP_DIR="Application/online-boutique"
-UPSTREAM_REPO="https://github.com/DataScientest/microservice-devops-project.git"
-UPSTREAM_BRANCH="master"
 
-if [ -f "${APP_DIR}/helm-chart/Chart.yaml" ] && [ -d "${APP_DIR}/src" ]; then
-  echo "Using application source already present in ${APP_DIR}"
+APP_REPO_URL="${APP_REPO_URL:-https://gitlab.com/JohnMcFrank/online-boutique-app.git}"
+APP_BRANCH="${APP_BRANCH:-main}"
+APP_COMMIT_SHA="${APP_COMMIT_SHA:-}"
+
+echo "Application repository: ${APP_REPO_URL}"
+echo "Application branch: ${APP_BRANCH}"
+echo "Application commit requested: ${APP_COMMIT_SHA:-latest branch head}"
+
+rm -rf "${APP_DIR}"
+mkdir -p "$(dirname "${APP_DIR}")"
+
+git clone --no-checkout "${APP_REPO_URL}" "${APP_DIR}"
+
+cd "${APP_DIR}"
+
+if [ -n "${APP_COMMIT_SHA}" ]; then
+  git fetch --depth 1 origin "${APP_COMMIT_SHA}"
+  git checkout --detach "${APP_COMMIT_SHA}"
 else
-  echo "Application source not found in ${APP_DIR}; cloning upstream repository for this CI run."
-  rm -rf "${APP_DIR}"
-  git clone --depth 1 --branch "${UPSTREAM_BRANCH}" "${UPSTREAM_REPO}" "${APP_DIR}"
-  rm -rf "${APP_DIR}/.git"
+  git fetch --depth 1 origin "${APP_BRANCH}"
+  git checkout -B "${APP_BRANCH}" FETCH_HEAD
 fi
+
+APP_SOURCE_SHA="$(git rev-parse --short=12 HEAD)"
+APP_IMAGE_TAG="app-${APP_SOURCE_SHA}"
+
+cd -
+
+cat > app-source.env <<EOF
+APP_SOURCE_SHA=${APP_SOURCE_SHA}
+APP_IMAGE_TAG=${APP_IMAGE_TAG}
+EOF
+
+echo "Application source SHA: ${APP_SOURCE_SHA}"
+echo "Application image tag: ${APP_IMAGE_TAG}"
 
 echo "Patching upstream Dockerfiles for CI-compatible runtime images..."
 

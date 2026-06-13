@@ -19,7 +19,7 @@ INGRESS_FILE="${VALUES_DIR}/ingress-${DEPLOY_ENV}.yaml"
 : "${CI_REGISTRY_USER:?CI_REGISTRY_USER is required}"
 : "${REGISTRY_PASSWORD_B64:?REGISTRY_PASSWORD_B64 is required}"
 : "${CI_REGISTRY_IMAGE:?CI_REGISTRY_IMAGE is required}"
-: "${CI_COMMIT_SHORT_SHA:?CI_COMMIT_SHORT_SHA is required}"
+: "${APP_IMAGE_TAG:?APP_IMAGE_TAG is required}"
 
 REGISTRY_PASSWORD="$(printf '%s' "$REGISTRY_PASSWORD_B64" | base64 -d)"
 
@@ -36,7 +36,7 @@ dump_debug() {
   echo "Values file: ${VALUES_FILE}"
   echo "Ingress file: ${INGRESS_FILE}"
   echo "Image repository: ${CI_REGISTRY_IMAGE}"
-  echo "Image tag: ${CI_COMMIT_SHORT_SHA}"
+  echo "Image tag: ${APP_IMAGE_TAG}"
   echo
 
   echo "---- Cluster nodes ----"
@@ -149,7 +149,7 @@ helm template "$RELEASE" "$CHART_DIR" \
   --namespace "$NAMESPACE" \
   --values "$VALUES_FILE" \
   --set images.repository="$CI_REGISTRY_IMAGE" \
-  --set images.tag="$CI_COMMIT_SHORT_SHA" \
+  --set images.tag="$APP_IMAGE_TAG" \
   >/tmp/online-boutique-rendered.yaml
 
 echo "Rendered Kubernetes objects:"
@@ -160,7 +160,7 @@ helm upgrade --install "$RELEASE" "$CHART_DIR" \
   --namespace "$NAMESPACE" \
   --values "$VALUES_FILE" \
   --set images.repository="$CI_REGISTRY_IMAGE" \
-  --set images.tag="$CI_COMMIT_SHORT_SHA" \
+  --set images.tag="$APP_IMAGE_TAG" \
   --timeout 8m \
   --debug
 
