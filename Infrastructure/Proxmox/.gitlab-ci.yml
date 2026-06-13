@@ -480,9 +480,8 @@ app:build-images:
       {"auths":{"${CI_REGISTRY}":{"username":"${CI_REGISTRY_USER}","password":"${CI_REGISTRY_PASSWORD}"}}}
       EOF_DOCKER
   script:
-    - source app-source.env
-    - echo "Building application images with tag: ${APP_IMAGE_TAG}"
-    - |
+    - . app-source.env
+- 'echo "Building application images with tag: ${APP_IMAGE_TAG}"'    - |
       set -e
 
       SERVICES="
