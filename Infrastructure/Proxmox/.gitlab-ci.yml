@@ -480,7 +480,7 @@ app:build-images:
       {"auths":{"${CI_REGISTRY}":{"username":"${CI_REGISTRY_USER}","password":"${CI_REGISTRY_PASSWORD}"}}}
       EOF_DOCKER
   script:
-    - . app-source.env
+    - ': "${APP_IMAGE_TAG:?APP_IMAGE_TAG is missing. Check app:prepare-source dotenv artifact.}"'
     - 'echo "Building application images with tag: ${APP_IMAGE_TAG}"'
     - |
       set -e
@@ -543,7 +543,7 @@ app:trivy-scan-images:
     TRIVY_PASSWORD: "$CI_REGISTRY_PASSWORD"
     TRIVY_DISABLE_VEX_NOTICE: "true"
   script:
-    - . app-source.env
+    - ': "${APP_IMAGE_TAG:?APP_IMAGE_TAG is missing. Check app:prepare-source dotenv artifact.}"'
     - 'echo "Scanning application images with tag: ${APP_IMAGE_TAG}"'
     - mkdir -p trivy-reports "$TRIVY_CACHE_DIR"
     - |
@@ -628,7 +628,7 @@ app:trivy-scan-images:
     - chmod 644 ~/.ssh/known_hosts
     - export THEMEPARK_SSH_KEY_PATH="$HOME/.ssh/terraform_proxmox"
   script:
-    - . app-source.env
+    - ': "${APP_IMAGE_TAG:?APP_IMAGE_TAG is missing. Check app:prepare-source dotenv artifact.}"'
     - bash CI/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" "sudo mkdir -p /opt/themepark/online-boutique /opt/themepark/online-boutique-values && sudo chown -R ${TF_VAR_ssh_user}:${TF_VAR_ssh_user} /opt/themepark"
     - bash CI/control_plane_rsync.sh "${TF_ROOT}/terraform-outputs.json" "Application/online-boutique/" "/opt/themepark/online-boutique/"
     - bash CI/control_plane_rsync.sh "${TF_ROOT}/terraform-outputs.json" "Infrastructure/k8s/apps/online-boutique/" "/opt/themepark/online-boutique-values/"
