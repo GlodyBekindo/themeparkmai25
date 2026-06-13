@@ -481,7 +481,8 @@ app:build-images:
       EOF_DOCKER
   script:
     - . app-source.env
-- 'echo "Building application images with tag: ${APP_IMAGE_TAG}"'    - |
+    - 'echo "Building application images with tag: ${APP_IMAGE_TAG}"'
+    - |
       set -e
 
       SERVICES="
@@ -543,7 +544,7 @@ app:trivy-scan-images:
     TRIVY_DISABLE_VEX_NOTICE: "true"
   script:
     - . app-source.env
-    - echo "Scanning application images with tag: ${APP_IMAGE_TAG}"
+    - 'echo "Scanning application images with tag: ${APP_IMAGE_TAG}"'
     - mkdir -p trivy-reports "$TRIVY_CACHE_DIR"
     - |
       set +e
@@ -613,7 +614,7 @@ app:trivy-scan-images:
     - if: '$APP_PIPELINE_TRIGGER == "true"'
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "web"'
-
+    
 .deploy_online_boutique_template:
   image: alpine:3.20
   before_script:
