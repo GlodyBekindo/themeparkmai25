@@ -35,6 +35,7 @@ variables:
   K8S_INVENTORY: "Infrastructure/ansible/inventory/generated/k8s.ini"
   TF_IN_AUTOMATION: "true"
   TF_INPUT: "false"
+  TF_PLUGIN_CACHE_DIR: "$CI_PROJECT_DIR/.terraform.d/plugin-cache"
   TF_STATE_NAME: "proxmox-prod"
   TF_CLI_ARGS_init: "-input=false"
   TF_CLI_ARGS_plan: "-input=false -lock-timeout=300s"
@@ -70,6 +71,7 @@ variables:
     entrypoint: [""]
   before_script:
     - apk add --no-cache bash openssh-client git python3 jq
+    - mkdir -p "$TF_PLUGIN_CACHE_DIR"
     - mkdir -p ~/.ssh
     - chmod 700 ~/.ssh
     - cp "$PROXMOX_SSH_PRIVATE_KEY" ~/.ssh/terraform_proxmox
@@ -81,10 +83,11 @@ variables:
     - terraform -chdir="$TF_ROOT" version
     - terraform -chdir="$TF_ROOT" init -reconfigure
   cache:
-    key: terraform-proxmox
+    key:
+      files:
+        - Infrastructure/Proxmox/.terraform.lock.hcl
     paths:
-      - ${TF_ROOT}/.terraform/
-      - ${TF_ROOT}/.terraform.lock.hcl
+      - .terraform.d/plugin-cache/
 
 preflight:variables:
   image: python:3.12-alpine
@@ -100,11 +103,20 @@ terraform:validate:
     name: hashicorp/terraform:1.13.4
     entrypoint: [""]
   stage: validate
+  cache:
+    key:
+      files:
+        - Infrastructure/Proxmox/.terraform.lock.hcl
+    paths:
+      - .terraform.d/plugin-cache/
   script:
+    - mkdir -p "$TF_PLUGIN_CACHE_DIR"
     - terraform -chdir="$TF_ROOT" fmt -recursive
     - terraform -chdir="$TF_ROOT" init -backend=false
     - terraform -chdir="$TF_ROOT" validate
   rules:
+    - if: '$APP_PIPELINE_TRIGGER == "true"'
+      when: never
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes:
         - Infrastructure/Proxmox/**/*
@@ -126,6 +138,8 @@ ansible:syntax:
     - ansible-playbook --syntax-check Infrastructure/ansible/playbooks/23_k8s_addons.yml
     - ansible-playbook --syntax-check Infrastructure/ansible/playbooks/24_monitoring_optional.yml
   rules:
+    - if: '$APP_PIPELINE_TRIGGER == "true"'
+      when: never
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes:
         - Infrastructure/ansible/**/*
