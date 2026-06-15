@@ -44,6 +44,7 @@ echo "Patching upstream Dockerfiles for CI-compatible runtime images..."
 python3 - <<'PY'
 from pathlib import Path
 import re
+import os
 
 app_dir = Path("Application/online-boutique")
 
@@ -52,9 +53,22 @@ if not app_dir.exists():
 
 patched_files = []
 
+base_images_registry = os.environ.get(
+    "CI_REGISTRY_IMAGE",
+    "registry.gitlab.com/themeparkmai25/themeparkmai25",
+) + "/base-images"
+
+dotnet_base_replacements = {
+    "mcr.microsoft.com/dotnet/sdk:10.0.100-noble@sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71": f"{base_images_registry}/dotnet-sdk:10.0.100-noble",
+    "mcr.microsoft.com/dotnet/runtime-deps:10.0.0-noble-chiseled@sha256:b857c8cb8d929183cfe4c6dd9994abba92a2639dd2dbaf06005379f815991604": f"{base_images_registry}/dotnet-runtime-deps:10.0.0-noble-chiseled",
+}
+
 for dockerfile in app_dir.rglob("Dockerfile"):
     text = dockerfile.read_text(encoding="utf-8")
     original = text
+
+    for old, new in dotnet_base_replacements.items():
+        text = text.replace(old, new)
 
     text = re.sub(
         r"FROM\s+gcr\.io/distroless/static[^\s]*",
@@ -97,6 +111,21 @@ if remaining:
     print("ERROR: gcr.io/distroless/static references remain:")
     for path in remaining:
         print(f"- {path}")
+    raise SystemExit(1)
+
+remaining_mcr_from = []
+
+for dockerfile in app_dir.rglob("Dockerfile"):
+    text = dockerfile.read_text(encoding="utf-8")
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("FROM") and "mcr.microsoft.com/dotnet/" in stripped:
+            remaining_mcr_from.append(f"{dockerfile}: {stripped}")
+
+if remaining_mcr_from:
+    print("ERROR: mcr.microsoft.com .NET base images remain in Dockerfile FROM lines:")
+    for item in remaining_mcr_from:
+        print(f"- {item}")
     raise SystemExit(1)
 
 print("Dockerfile runtime patching completed.")
