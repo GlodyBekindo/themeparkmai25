@@ -698,15 +698,14 @@ app:deploy-staging:
     - job: app:build-images
   rules:
     - if: '$APP_PIPELINE_TRIGGER == "true"'
-      when: never
+      when: manual
+      allow_failure: false
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
-      changes:
-        - Application/**/*
-        - Infrastructure/k8s/apps/online-boutique/**/*
-        - CI/deploy_online_boutique_remote.sh
-        - Infrastructure/Proxmox/.gitlab-ci.yml
-        - .gitlab-ci.yml
+      when: manual
+      allow_failure: false
     - if: '$CI_PIPELINE_SOURCE == "web"'
+      when: manual
+      allow_failure: false
 
 app:verify-staging:
   image: alpine:3.20
@@ -731,14 +730,7 @@ app:verify-staging:
         "sudo kubectl rollout status deployment/frontend -n online-boutique-staging --timeout=300s && sudo kubectl -n online-boutique-staging run smoke-staging-${CI_PIPELINE_ID} --rm -i --restart=Never --image=curlimages/curl:8.9.1 -- curl -fsS http://frontend/ >/tmp/smoke-staging.html && sudo kubectl get pods -n online-boutique-staging -o wide"
   rules:
     - if: '$APP_PIPELINE_TRIGGER == "true"'
-      when: never
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
-      changes:
-        - Application/**/*
-        - Infrastructure/k8s/apps/online-boutique/**/*
-        - CI/deploy_online_boutique_remote.sh
-        - Infrastructure/Proxmox/.gitlab-ci.yml
-        - .gitlab-ci.yml
     - if: '$CI_PIPELINE_SOURCE == "web"'
 
 app:deploy-prod:
@@ -755,12 +747,16 @@ app:deploy-prod:
     - job: app:prepare-source
       artifacts: true
     - job: app:build-images
-  when: manual
   rules:
     - if: '$APP_PIPELINE_TRIGGER == "true"'
-      when: never
+      when: manual
+      allow_failure: false
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: manual
+      allow_failure: false
     - if: '$CI_PIPELINE_SOURCE == "web"'
+      when: manual
+      allow_failure: false
 
 app:verify-prod:
   image: alpine:3.20
@@ -785,7 +781,6 @@ app:verify-prod:
         "sudo kubectl rollout status deployment/frontend -n online-boutique-prod --timeout=300s && sudo kubectl -n online-boutique-prod run smoke-prod-${CI_PIPELINE_ID} --rm -i --restart=Never --image=curlimages/curl:8.9.1 -- curl -fsS http://frontend/ >/tmp/smoke-prod.html && sudo kubectl get pods -n online-boutique-prod -o wide"
   rules:
     - if: '$APP_PIPELINE_TRIGGER == "true"'
-      when: never
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "web"'
 
@@ -815,8 +810,7 @@ platform:cloudflare-tunnel:
       bash CI/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" \
         "sudo chmod +x /tmp/install_cloudflare_tunnel_remote.sh && sudo CLOUDFLARE_TUNNEL_TOKEN_B64='${CLOUDFLARE_TUNNEL_TOKEN_B64}' /tmp/install_cloudflare_tunnel_remote.sh"
   rules:
-    - if: '$APP_PIPELINE_TRIGGER == "true"'
-      when: never
+    - if: '$APP_PIPELINE_TRIGGER == "true" && $CLOUDFLARE_TUNNEL_TOKEN'
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CLOUDFLARE_TUNNEL_TOKEN'
     - if: '$CI_PIPELINE_SOURCE == "web" && $CLOUDFLARE_TUNNEL_TOKEN'
 
@@ -861,7 +855,6 @@ platform:quick-tunnels:
       - quick-tunnel-urls.txt
   rules:
     - if: '$APP_PIPELINE_TRIGGER == "true"'
-      when: never
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "web"'
 
