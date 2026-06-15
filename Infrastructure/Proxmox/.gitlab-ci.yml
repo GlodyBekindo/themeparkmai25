@@ -500,6 +500,7 @@ app:build-images:
       set -e
 
       SERVICES="
+      cartservice:src/cartservice/src:Dockerfile
       emailservice:src/emailservice:Dockerfile
       productcatalogservice:src/productcatalogservice:Dockerfile
       recommendationservice:src/recommendationservice:Dockerfile
@@ -507,7 +508,6 @@ app:build-images:
       checkoutservice:src/checkoutservice:Dockerfile
       paymentservice:src/paymentservice:Dockerfile
       currencyservice:src/currencyservice:Dockerfile
-      cartservice:src/cartservice/src:Dockerfile
       frontend:src/frontend:Dockerfile
       adservice:src/adservice:Dockerfile
       loadgenerator:src/loadgenerator:Dockerfile
@@ -529,6 +529,7 @@ app:build-images:
           --cache-repo "${CI_REGISTRY_IMAGE}/kaniko-cache/${SERVICE_NAME}" \
           --snapshot-mode=redo \
           --push-retry=3 \
+          --image-download-retry=3 \
           --build-arg "TARGETOS=linux" \
           --build-arg "TARGETARCH=amd64" \
           --build-arg "TARGETPLATFORM=linux/amd64" \
