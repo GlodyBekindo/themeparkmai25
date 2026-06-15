@@ -500,7 +500,6 @@ app:build-images:
       set -e
 
       SERVICES="
-      cartservice:src/cartservice/src:Dockerfile
       emailservice:src/emailservice:Dockerfile
       productcatalogservice:src/productcatalogservice:Dockerfile
       recommendationservice:src/recommendationservice:Dockerfile
@@ -508,6 +507,7 @@ app:build-images:
       checkoutservice:src/checkoutservice:Dockerfile
       paymentservice:src/paymentservice:Dockerfile
       currencyservice:src/currencyservice:Dockerfile
+      cartservice:src/cartservice/src:Dockerfile
       frontend:src/frontend:Dockerfile
       adservice:src/adservice:Dockerfile
       loadgenerator:src/loadgenerator:Dockerfile
@@ -525,18 +525,16 @@ app:build-images:
           --context "${CI_PROJECT_DIR}/${APP_ROOT}/${SERVICE_CONTEXT}" \
           --dockerfile "${CI_PROJECT_DIR}/${APP_ROOT}/${SERVICE_CONTEXT}/${DOCKERFILE_NAME}" \
           --destination "${CI_REGISTRY_IMAGE}/${SERVICE_NAME}:${APP_IMAGE_TAG}" \
-          --cache=true \
-          --cache-repo "${CI_REGISTRY_IMAGE}/kaniko-cache/${SERVICE_NAME}" \
-          --snapshot-mode=redo \
-          --push-retry=3 \
-          --image-download-retry=3 \
           --build-arg "TARGETOS=linux" \
           --build-arg "TARGETARCH=amd64" \
           --build-arg "TARGETPLATFORM=linux/amd64" \
           --build-arg "BUILDOS=linux" \
           --build-arg "BUILDARCH=amd64" \
           --build-arg "BUILDPLATFORM=linux/amd64" \
-          --build-arg "SKAFFOLD_GO_GCFLAGS="
+          --build-arg "SKAFFOLD_GO_GCFLAGS=" \
+          --cache=true \
+          --snapshot-mode=redo \
+          --push-retry=3
       done
   retry:
     max: 2
