@@ -525,16 +525,24 @@ app:build-images:
           --context "${CI_PROJECT_DIR}/${APP_ROOT}/${SERVICE_CONTEXT}" \
           --dockerfile "${CI_PROJECT_DIR}/${APP_ROOT}/${SERVICE_CONTEXT}/${DOCKERFILE_NAME}" \
           --destination "${CI_REGISTRY_IMAGE}/${SERVICE_NAME}:${APP_IMAGE_TAG}" \
+          --cache=true \
+          --cache-repo "${CI_REGISTRY_IMAGE}/kaniko-cache/${SERVICE_NAME}" \
+          --snapshot-mode=redo \
+          --push-retry=3 \
           --build-arg "TARGETOS=linux" \
           --build-arg "TARGETARCH=amd64" \
           --build-arg "TARGETPLATFORM=linux/amd64" \
           --build-arg "BUILDOS=linux" \
           --build-arg "BUILDARCH=amd64" \
           --build-arg "BUILDPLATFORM=linux/amd64" \
-          --build-arg "SKAFFOLD_GO_GCFLAGS=" \
-          --cache=true \
-          --snapshot-mode=redo
+          --build-arg "SKAFFOLD_GO_GCFLAGS="
       done
+  retry:
+    max: 2
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+      - script_failure
   rules:
     - if: '$APP_PIPELINE_TRIGGER == "true"'
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
