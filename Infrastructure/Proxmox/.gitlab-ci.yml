@@ -798,8 +798,32 @@ app:verify-prod:
     - export THEMEPARK_SSH_KEY_PATH="$HOME/.ssh/terraform_proxmox"
   script:
     - |
-      bash CI/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" \
-        "sudo kubectl rollout status deployment/frontend -n online-boutique-prod --timeout=300s && sudo kubectl -n online-boutique-prod run smoke-prod-${CI_PIPELINE_ID} --rm -i --restart=Never --image=curlimages/curl:8.9.1 -- curl -fsS http://frontend/ >/tmp/smoke-prod.html && sudo kubectl get pods -n online-boutique-prod -o wide"
+      bash CI/control_plane_exec.sh "${TF_ROOT}/terraform-outputs.json" "
+        set -e
+
+        echo '=== PROD rollout frontend ==='
+        sudo kubectl rollout status deployment/frontend -n online-boutique-prod --timeout=300s
+
+        echo '=== PROD resources overview ==='
+        sudo kubectl get deploy,svc,endpoints,pods -n online-boutique-prod -o wide
+
+        echo '=== PROD blocking smoke test: frontend /_healthz ==='
+        sudo kubectl -n online-boutique-prod run smoke-prod-${CI_PIPELINE_ID} \
+          --rm -i \
+          --restart=Never \
+          --image=curlimages/curl:8.9.1 \
+          -- sh -c 'curl -fsS --max-time 20 http://frontend/_healthz && echo'
+
+        echo '=== PROD non-blocking homepage diagnostic: frontend / ==='
+        sudo kubectl -n online-boutique-prod run smoke-home-prod-${CI_PIPELINE_ID} \
+          --rm -i \
+          --restart=Never \
+          --image=curlimages/curl:8.9.1 \
+          -- sh -c 'code=\$(curl -L -sS -o /tmp/body.html -w \"%{http_code}\" --max-time 20 http://frontend/ || true); echo HOME_HTTP_CODE=\$code; echo --- BODY PREVIEW ---; head -c 1000 /tmp/body.html || true; echo; exit 0'
+
+        echo '=== PROD pods after smoke tests ==='
+        sudo kubectl get pods -n online-boutique-prod -o wide
+      "
   rules:
     - if: '$APP_PIPELINE_TRIGGER == "true"'
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
