@@ -15,6 +15,7 @@ CLOUDFLARED_IMAGE="${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2026.5.2}"
 EXPOSE_RAW_MONITORING="${EXPOSE_RAW_MONITORING:-false}"
 OUTPUT_ENV="${OUTPUT_ENV:-/opt/themepark/quick-tunnel-urls.env}"
 OUTPUT_TXT="${OUTPUT_TXT:-/opt/themepark/quick-tunnel-urls.txt}"
+RUN_ID="${CI_PIPELINE_ID:-manual-$(date +%s)}"
 
 mkdir -p "$(dirname "$OUTPUT_ENV")"
 : >"$OUTPUT_ENV"
@@ -144,11 +145,15 @@ write_txt() {
 }
 
 wait_for_quick_url() {
-  local deployment_name="$1"
+  local pod_name="$1"
   local url=""
 
   for _ in $(seq 1 36); do
-    url="$( (kubectl -n "$QUICKTUNNEL_NAMESPACE" logs "deployment/${deployment_name}" --all-containers --tail=200 2>/dev/null || true) | grep -Eo 'https://[-a-zA-Z0-9]+\.trycloudflare\.com' | tail -n 1)"
+    url="$(
+      (
+        kubectl -n "$QUICKTUNNEL_NAMESPACE" logs "pod/${pod_name}" -c cloudflared --tail=300 2>/dev/null || true
+      ) | grep -Eo 'https://[-a-zA-Z0-9]+\.trycloudflare\.com' | tail -n 1
+    )"
 
     if [ -n "$url" ]; then
       printf '%s' "$url"
@@ -171,7 +176,10 @@ deploy_quick_tunnel() {
   local metrics_service_name="${deployment_name}-metrics"
 
   log "Creating Quick Tunnel for ${display_name}: ${target_url}"
+  log "Forcing fresh Quick Tunnel for ${display_name} with run id: ${RUN_ID}"
 
+  kubectl -n "$QUICKTUNNEL_NAMESPACE" delete deployment "$deployment_name" --ignore-not-found --wait=true || true
+  kubectl -n "$QUICKTUNNEL_NAMESPACE" delete pod -l "app.kubernetes.io/instance=${deployment_name}" --ignore-not-found --wait=true || true
   cat >/tmp/${deployment_name}.yaml <<EOF_TUNNEL
 apiVersion: apps/v1
 kind: Deployment
@@ -189,6 +197,8 @@ spec:
       app.kubernetes.io/instance: ${deployment_name}
   template:
     metadata:
+      annotations:
+        themepark.io/quick-tunnel-run-id: "${RUN_ID}"
       labels:
         app.kubernetes.io/name: cloudflared-quick-tunnel
         app.kubernetes.io/instance: ${deployment_name}
@@ -284,10 +294,32 @@ EOF_SM
   kubectl -n "$QUICKTUNNEL_NAMESPACE" rollout restart deployment/${deployment_name} >/dev/null 2>&1 || true
   kubectl -n "$QUICKTUNNEL_NAMESPACE" rollout status deployment/${deployment_name} --timeout=180s
 
+  kubectl -n "$QUICKTUNNEL_NAMESPACE" rollout status deployment/${deployment_name} --timeout=180s
+
+  local pod_name=""
+  pod_name="$(
+    kubectl -n "$QUICKTUNNEL_NAMESPACE" get pods \
+      -l "app.kubernetes.io/instance=${deployment_name}" \
+      -o jsonpath='{range .items[*]}{.metadata.creationTimestamp}{" "}{.metadata.name}{"\n"}{end}' \
+      | sort \
+      | tail -n 1 \
+      | awk '{print $2}'
+  )"
+
+  if [ -z "$pod_name" ]; then
+    log "ERROR: no fresh Quick Tunnel pod found for ${deployment_name}."
+    kubectl -n "$QUICKTUNNEL_NAMESPACE" get pods -l "app.kubernetes.io/instance=${deployment_name}" -o wide || true
+    exit 1
+  fi
+
+  log "Fresh Quick Tunnel pod for ${display_name}: ${pod_name}"
+
+  kubectl -n "$QUICKTUNNEL_NAMESPACE" wait --for=condition=Ready "pod/${pod_name}" --timeout=180s
+
   local public_url=""
-  if ! public_url="$(wait_for_quick_url "$deployment_name")"; then
-    log "ERROR: Quick Tunnel URL not found in logs for ${deployment_name}."
-    kubectl -n "$QUICKTUNNEL_NAMESPACE" logs deployment/${deployment_name} --all-containers --tail=200 || true
+  if ! public_url="$(wait_for_quick_url "$pod_name")"; then
+    log "ERROR: Quick Tunnel URL not found in logs for fresh pod ${pod_name}."
+    kubectl -n "$QUICKTUNNEL_NAMESPACE" logs "pod/${pod_name}" -c cloudflared --tail=300 || true
     exit 1
   fi
 
