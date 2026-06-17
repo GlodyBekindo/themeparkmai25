@@ -911,6 +911,7 @@ monitoring:install:
       artifacts: true
     - job: kubernetes:bootstrap
       artifacts: true
+      optional: true
   before_script:
     - apk add --no-cache bash openssh-client rsync git py3-pip
     - pip install --break-system-packages ansible
