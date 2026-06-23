@@ -268,6 +268,7 @@ kubernetes:bootstrap:
   needs:
     - job: terraform:outputs
       artifacts: true
+      optional: true
   before_script:
     - apk add --no-cache bash openssh-client rsync git py3-pip
     - pip install --break-system-packages ansible
@@ -318,6 +319,7 @@ platform:minio:
   needs:
     - job: terraform:outputs
       artifacts: true
+      optional: true
     - job: kubernetes:bootstrap
       optional: true
   before_script:
@@ -355,6 +357,7 @@ backup:repo-to-minio:
   needs:
     - job: terraform:outputs
       artifacts: true
+      optional: true
     - job: platform:minio
       optional: true
   before_script:
@@ -392,6 +395,7 @@ platform:velero:
   needs:
     - job: terraform:outputs
       artifacts: true
+      optional: true
     - job: platform:minio
       optional: true
   before_script:
@@ -427,6 +431,7 @@ platform:tls-local-ca:
   needs:
     - job: terraform:outputs
       artifacts: true
+      optional: true
     - job: kubernetes:bootstrap
       optional: true
   before_script:
@@ -669,6 +674,7 @@ app:deploy-dev:
   needs:
     - job: terraform:outputs
       artifacts: true
+      optional: true
     - job: app:prepare-source
       artifacts: true
     - job: app:build-images
@@ -683,6 +689,7 @@ app:verify-dev:
   needs:
     - job: terraform:outputs
       artifacts: true
+      optional: true
     - job: app:deploy-dev
   before_script:
     - apk add --no-cache bash openssh-client python3
@@ -713,6 +720,7 @@ app:deploy-staging:
   needs:
     - job: terraform:outputs
       artifacts: true
+      optional: true
     - job: app:verify-dev
     - job: app:prepare-source
       artifacts: true
@@ -734,6 +742,7 @@ app:verify-staging:
   needs:
     - job: terraform:outputs
       artifacts: true
+      optional: true
     - job: app:deploy-staging
   before_script:
     - apk add --no-cache bash openssh-client python3
@@ -764,6 +773,7 @@ app:deploy-prod:
   needs:
     - job: terraform:outputs
       artifacts: true
+      optional: true
     - job: app:verify-staging
     - job: app:prepare-source
       artifacts: true
@@ -785,6 +795,7 @@ app:verify-prod:
   needs:
     - job: terraform:outputs
       artifacts: true
+      optional: true
     - job: app:deploy-prod
   before_script:
     - apk add --no-cache bash openssh-client python3
@@ -835,6 +846,7 @@ platform:cloudflare-tunnel:
   needs:
     - job: terraform:outputs
       artifacts: true
+      optional: true
     - job: app:verify-prod
   before_script:
     - apk add --no-cache bash openssh-client rsync python3 coreutils
@@ -865,6 +877,7 @@ platform:quick-tunnels:
   needs:
     - job: terraform:outputs
       artifacts: true
+      optional: true
     - job: app:verify-prod
     - job: platform:minio
       optional: true
@@ -909,6 +922,7 @@ monitoring:install:
   needs:
     - job: terraform:outputs
       artifacts: true
+      optional: true
     - job: kubernetes:bootstrap
       artifacts: true
       optional: true
